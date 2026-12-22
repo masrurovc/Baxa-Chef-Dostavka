@@ -154,3 +154,4 @@ app.*.map.json
 
 # Veb faqat ishlab chiquvchi sinovi uchun: flutter create . --platforms web
 /apps/*/web/
+.kotlin/
