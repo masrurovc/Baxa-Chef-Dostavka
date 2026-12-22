@@ -40,14 +40,15 @@ services:
       driver: json-file
       options: { max-size: 10m, max-file: "5" }
 
-  # Yo'l masofasi. Xaritani install.sh tayyorlaydi; u ishlamasa server taxminiy masofaga o'tadi.
+  # Yo'l masofasi. Xaritani map.sh tayyorlaydi; u ishlamasa server taxminiy masofaga o'tadi.
+  # --mmap: xarita diskdan o'qiladi, xotirani deyarli band qilmaydi
   osrm:
     image: ghcr.io/project-osrm/osrm-backend:v5.27.1
     restart: unless-stopped
-    command: osrm-routed --algorithm mld /map/uzbekistan.osrm
+    command: osrm-routed --mmap --algorithm mld /map/uzbekistan.osrm
     volumes: [./map:/map:ro]
     profiles: [map]
-    mem_limit: 1200m
+    mem_limit: 300m
     logging: *logs
 
   # HTTPS sertifikatini o'zi oladi. Serverda nginx bo'lsa ishga tushmaydi, o'rnini nginx.sh bajaradi

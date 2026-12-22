@@ -15,9 +15,11 @@ export async function routeDistance(aLat: number, aLng: number, bLat: number, bL
   try {
     const url = `${config.osrmUrl}/route/v1/driving/${aLng},${aLat};${bLng},${bLat}?overview=false`
     const res = await fetch(url, { signal: AbortSignal.timeout(4000) })
-    const body = (await res.json()) as { routes?: { distance: number }[] }
+    const body = (await res.json()) as { routes?: { distance: number }[]; waypoints?: { distance: number }[] }
     const distance = body.routes?.[0]?.distance
-    return distance === undefined ? fallback : Math.round(distance)
+    // Xaritada faqat restoran atrofi bor. Undan tashqaridagi manzil chetdagi yo'lga "yopishib", masofa kam chiqmasin
+    const outside = (body.waypoints ?? []).some((w) => w.distance > 1500)
+    return distance === undefined || outside ? fallback : Math.round(distance)
   } catch (e) {
     console.error("[osrm]", (e as Error).message)
     return fallback

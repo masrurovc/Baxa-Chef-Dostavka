@@ -55,30 +55,7 @@ if [ -z "$port" ]; then
   while ss -ltnH | awk '{print $4}' | grep -qE ":$port$"; do port=$((port + 1)); done
   put API_PORT "$port"
 fi
-mkdir -p map backups secrets site/apk
-
-# ---------- Yo'l xaritasi (bir marta) ----------
-# Yangilash uchun map papkasini o'chirib, skriptni qayta ishga tushiring.
-if [ ! -f map/uzbekistan.osrm.mldgr ]; then
-  limit=$(($(available_mb) - 800))
-  if [ "$limit" -lt 2000 ]; then
-    echo "Ogohlantirish: bo'sh xotira $(available_mb) MB, yo'l xaritasiga kamida 2800 MB kerak. Bu qadam o'tkazib yuborildi."
-    echo "Masofa taxminiy hisoblanadi (to'g'ri chiziq x 1,3)."
-  else
-    say "O'zbekiston yo'l xaritasi tayyorlanmoqda (biroz vaqt ketadi)"
-    cpus=$(($(nproc) / 2)); [ "$cpus" -ge 1 ] || cpus=1
-    # Xotira va protsessor cheklangan: yetmasa faqat shu qadam to'xtaydi, serverdagi boshqa dasturlar emas
-    osrm() { docker run --rm --memory "${limit}m" --memory-swap "${limit}m" --cpus "$cpus" --oom-score-adj 1000 -v "$(pwd)/map:/map" ghcr.io/project-osrm/osrm-backend:v5.27.1 "$@"; }
-    if curl -fL --retry 3 -o map/uzbekistan.osm.pbf https://download.geofabrik.de/asia/uzbekistan-latest.osm.pbf \
-      && osrm osrm-extract -t "$cpus" -p /opt/car.lua /map/uzbekistan.osm.pbf \
-      && osrm osrm-partition -t "$cpus" /map/uzbekistan.osrm \
-      && osrm osrm-customize -t "$cpus" /map/uzbekistan.osrm; then
-      rm -f map/uzbekistan.osm.pbf
-    else
-      echo "Ogohlantirish: yo'l xaritasi tayyor bo'lmadi, masofa taxminiy hisoblanadi. Keyin qayta urinib ko'ring."
-    fi
-  fi
-fi
+mkdir -p backups secrets site/apk
 
 # ---------- Ishga tushirish ----------
 profiles=""
@@ -98,6 +75,7 @@ done
 echo "Holat: $status"
 
 [ "$web" = nginx ] && ./nginx.sh
+[ -f map/uzbekistan.osrm.mldgr ] || ./map.sh || true
 domain="$(value DOMAIN)"
 say "Tayyor"
 echo "Tekshirish: https://api.${domain:-baxachef.uz}/health"

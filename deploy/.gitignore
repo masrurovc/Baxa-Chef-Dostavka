@@ -1,6 +1,8 @@
 .env
 docker-compose.override.yml
 map/
+map-yangi/
+map-eski-*/
 backups/
 secrets/*
 !secrets/README.md

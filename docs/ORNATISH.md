@@ -80,7 +80,7 @@ Uni to'ldiring: `OWNER_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GATEWAY_TOKEN`
 nano /opt/baxachef/deploy/.env
 ```
 
-Qayta ishga tushiring. Yo'l xaritasi tayyorlangani uchun birinchi safar 10-20 daqiqa ketadi:
+Qayta ishga tushiring:
 
 ```bash
 /opt/baxachef/deploy/install.sh
@@ -105,6 +105,12 @@ Shundan keyin `https://baxachef.uz` sahifasida yuklab olish tugmalari ishlaydi.
 1. Xaritada belgini chayxana eshigiga qo'ying. **Bu eng muhimi:** masofa va taksometr shu nuqtadan hisoblanadi.
 2. Telefon, manzil va ish vaqtini kiriting.
 3. Taksometr narxlarini belgilang. Pastdagi misol natijani darhol ko'rsatadi.
+
+Joylashuvni saqlagach, yo'l xaritasini tayyorlang. U restoran atrofidagi 60 km ni oladi, shuning uchun joylashuv to'g'ri bo'lishi kerak:
+
+```bash
+/opt/baxachef/deploy/map.sh
+```
 
 Keyin:
 
@@ -163,7 +169,7 @@ cd /opt/baxachef/deploy && docker compose ps && docker compose logs --tail 100 a
 | `"bot":false` | Bot tokeni noto'g'ri yoki server `api.telegram.org` ga chiqa olmayapti |
 | Kod kelmayapti | Gateway balansi tugagan yoki raqam Telegramda yo'q. Logda `[gateway]` qatorini ko'ring |
 | HTTPS ochilmayapti | Domen hali server IP'siga ulanmagan. DNS'ni tekshirib, `install.sh` ni qayta ishga tushiring |
-| `"map":false` | Yo'l xaritasi tayyorlanmagan, masofa taxminiy hisoblanadi. `install.sh` ni qayta ishga tushiring |
+| `"map":false` | Yo'l xaritasi tayyorlanmagan, masofa kam hisoblanishi mumkin. `deploy/map.sh` ni ishga tushiring |
 
 ## iOS
 
