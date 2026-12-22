@@ -413,8 +413,8 @@ class LanguagePicker extends StatelessWidget {
             label: Text(e.value),
             selected: language.value == e.key,
             showCheckmark: false,
-            backgroundColor: dark ? Colors.transparent : null,
-            selectedColor: dark ? Brand.cream : Brand.red,
+            // Fon aniq beriladi: mavzudagi oq rang to'q fonda yozuvni o'qib bo'lmaydigan qiladi
+            color: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? (dark ? Brand.cream : Brand.red) : (dark ? Brand.maroon : Colors.white)),
             side: BorderSide(color: dark ? Brand.cream.withValues(alpha: .4) : Brand.sand),
             labelStyle: TextStyle(fontWeight: FontWeight.w600, color: language.value == e.key ? (dark ? Brand.maroon : Colors.white) : (dark ? Brand.cream : Brand.ink)),
             onSelected: (_) => session.setLanguage(e.key),
