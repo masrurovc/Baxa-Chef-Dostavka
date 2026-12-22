@@ -16,7 +16,27 @@ Domen sotib olingan joyda uchta **A yozuv** qo'shing, uchalasi ham server IP man
 | `www` | A | server IP |
 | `api` | A | server IP |
 
-Serverda 80 va 443-portlar ochiq bo'lsin va ularni boshqa dastur (nginx, apache) band qilmagan bo'lsin.
+Domen Cloudflare'da bo'lsa: shu nomlardagi eski A, AAAA va CNAME yozuvlarni o'chiring, yangilarida **Proxy status: DNS only** (kulrang bulut) bo'lsin.
+
+### Serverda boshqa saytlar bo'lsa
+
+`install.sh` 80 va 443-portlarni tekshiradi:
+
+- **Bo'sh bo'lsa:** Caddy ishga tushadi va HTTPS'ni o'zi boshqaradi.
+- **nginx band qilgan bo'lsa:** Baxa Chef uning yoniga qo'shiladi (`deploy/nginx.sh`). Mavjud nginx fayllariga tegilmaydi, bitta `zz-baxachef.conf` qo'shiladi, nginx uzilishsiz reload qilinadi. Boshqa saytlar javobi oldin va keyin solishtiriladi, farq chiqsa o'zgarish o'zi qaytariladi.
+- **Boshqa dastur band qilgan bo'lsa:** skript to'xtaydi, hech narsani o'zgartirmaydi.
+
+Oldindan faqat tekshirish (hech narsa o'zgarmaydi):
+
+```bash
+/opt/baxachef/deploy/nginx.sh --check
+```
+
+nginx'dan olib tashlash:
+
+```bash
+/opt/baxachef/deploy/nginx.sh --remove
+```
 
 ## 2. Telegram bot (mijozlar kirishi uchun)
 
@@ -142,7 +162,7 @@ cd /opt/baxachef/deploy && docker compose ps && docker compose logs --tail 100 a
 |---|---|
 | `"bot":false` | Bot tokeni noto'g'ri yoki server `api.telegram.org` ga chiqa olmayapti |
 | Kod kelmayapti | Gateway balansi tugagan yoki raqam Telegramda yo'q. Logda `[gateway]` qatorini ko'ring |
-| HTTPS ochilmayapti | Domen hali server IP'siga ulanmagan yoki 80/443-port band. `docker compose logs caddy` |
+| HTTPS ochilmayapti | Domen hali server IP'siga ulanmagan. DNS'ni tekshirib, `install.sh` ni qayta ishga tushiring |
 | `"map":false` | Yo'l xaritasi tayyorlanmagan, masofa taxminiy hisoblanadi. `install.sh` ni qayta ishga tushiring |
 
 ## iOS

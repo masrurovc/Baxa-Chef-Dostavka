@@ -4,6 +4,7 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    mem_limit: 512m
     environment:
       POSTGRES_USER: baxa
       POSTGRES_DB: baxa
@@ -17,6 +18,9 @@ services:
   api:
     build: ../server
     restart: unless-stopped
+    mem_limit: 640m
+    # Faqat serverning o'zidan ochiladi, tashqariga nginx yoki caddy chiqaradi
+    ports: ["127.0.0.1:${API_PORT:-18080}:8080"]
     depends_on:
       db: { condition: service_healthy }
     environment:
@@ -43,11 +47,13 @@ services:
     command: osrm-routed --algorithm mld /map/uzbekistan.osrm
     volumes: [./map:/map:ro]
     profiles: [map]
+    mem_limit: 1200m
     logging: *logs
 
-  # HTTPS sertifikatini o'zi oladi va yangilaydi
+  # HTTPS sertifikatini o'zi oladi. Serverda nginx bo'lsa ishga tushmaydi, o'rnini nginx.sh bajaradi
   caddy:
     image: caddy:2-alpine
+    profiles: [caddy]
     restart: unless-stopped
     depends_on: [api]
     environment:
