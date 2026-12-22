@@ -1,0 +1,7 @@
+.env
+map/
+backups/
+secrets/*
+!secrets/README.md
+site/apk/*
+!site/apk/.gitkeep

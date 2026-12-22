@@ -1,0 +1,73 @@
+# iOS yig'ish. Qo'lda ishga tushiriladi: Actions → iOS → Run workflow.
+# Apple Developer akkaunti ochilgach docs/ORNATISH.md dagi sirlarni qo'shing: shunda IPA imzolanadi.
+name: iOS
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Qaysi ilova
+        type: choice
+        options: [customer, courier, restaurant]
+      api_url:
+        description: Server manzili
+        default: https://api.baxachef.uz
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      SIGNED: ${{ secrets.IOS_CERTIFICATE_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: 3.50.4, cache: true }
+      - run: flutter pub get
+      - name: Imzosiz yig'ish (faqat kod yig'ilishini tekshiradi)
+        if: env.SIGNED == 'false'
+        working-directory: apps/${{ inputs.app }}
+        run: flutter build ios --release --no-codesign --dart-define=API_URL=${{ inputs.api_url }}
+      - name: Sertifikat va profilni o'rnatish
+        if: env.SIGNED == 'true'
+        env:
+          P12: ${{ secrets.IOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets[format('IOS_PROFILE_{0}', inputs.app)] }}
+        run: |
+          KEYCHAIN=$RUNNER_TEMP/build.keychain-db; KP=$(uuidgen)
+          echo "$P12" | base64 --decode > $RUNNER_TEMP/cert.p12
+          security create-keychain -p "$KP" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KP" "$KEYCHAIN"
+          security import $RUNNER_TEMP/cert.p12 -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KP" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          echo "$PROFILE" | base64 --decode > $RUNNER_TEMP/app.mobileprovision
+          security cms -D -i $RUNNER_TEMP/app.mobileprovision > $RUNNER_TEMP/profile.plist
+          UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" $RUNNER_TEMP/profile.plist)
+          NAME=$(/usr/libexec/PlistBuddy -c "Print Name" $RUNNER_TEMP/profile.plist)
+          TEAM=$(/usr/libexec/PlistBuddy -c "Print TeamIdentifier:0" $RUNNER_TEMP/profile.plist)
+          for DIR in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$DIR" && cp $RUNNER_TEMP/app.mobileprovision "$DIR/$UUID.mobileprovision"
+          done
+          cat >> apps/${{ inputs.app }}/ios/Flutter/Release.xcconfig <<EOF
+          CODE_SIGN_STYLE=Manual
+          DEVELOPMENT_TEAM=$TEAM
+          CODE_SIGN_IDENTITY=Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER=$NAME
+          EOF
+          cat > $RUNNER_TEMP/export.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>signingStyle</key><string>manual</string>
+          <key>provisioningProfiles</key><dict><key>uz.baxachef.${{ inputs.app }}</key><string>$NAME</string></dict>
+          </dict></plist>
+          EOF
+      - name: Imzolangan IPA
+        if: env.SIGNED == 'true'
+        working-directory: apps/${{ inputs.app }}
+        run: flutter build ipa --release --export-options-plist=$RUNNER_TEMP/export.plist --dart-define=API_URL=${{ inputs.api_url }}
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNED == 'true'
+        with: { name: "ios-${{ inputs.app }}", path: "apps/${{ inputs.app }}/build/ios/ipa/*.ipa" }

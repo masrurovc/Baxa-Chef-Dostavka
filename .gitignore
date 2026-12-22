@@ -148,3 +148,9 @@ app.*.map.json
 !.idea/codeStyles/
 !.idea/dictionaries/
 !.idea/runConfigurations/
+
+# Tayyor APK va veb sinov
+/dist/
+
+# Veb faqat ishlab chiquvchi sinovi uchun: flutter create . --platforms web
+/apps/*/web/

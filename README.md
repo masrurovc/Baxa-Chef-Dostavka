@@ -1,80 +1,59 @@
-# Yandex Eats Clone
+# Baxa Chef Chayxana
 
-[![style: very good analysis][very_good_analysis_badge]][very_good_analysis_link]
-![License: MIT][license_badge]
+Bitta restoran uchun onlayn menyu va yetkazib berish tizimi: uchta ilova va server.
 
-<div>
-<h1><a href="https://youtu.be/cQF_CDwFLKQ"><strong>Watch complete tutorial »</strong></a></h1>
-<a href="https://github.com/Gambley1/yandex-eats-clone/issues/new?assignees=&labels=bug&projects=&template=bug_report.md&title=fix%3A+">Report Bug .</a>
-<a href="https://github.com/Gambley1/yandex-eats-clone/issues/new?assignees=&labels=enhancement%2C+feature&projects=&template=feature_request.md&title=feat%3A+">Request Feature</a>
-</p>
-</div>
+| Papka | Nima | Kim uchun |
+|---|---|---|
+| `apps/customer` | Baxa Chef | Mijoz: menyu, buyurtma, kuryerni kuzatish, stol band qilish |
+| `apps/courier` | Baxa Kuryer | Kuryer: takliflar, bosqichlar, taksometr, daromad |
+| `apps/restaurant` | Baxa Restoran | Egasi, operator va oshpaz |
+| `packages/baxa_core` | Umumiy qism | Brend, uch til, API, jonli ulanish, bildirishnomalar |
+| `server` | API va Telegram bot | Node.js 22, TypeScript, PostgreSQL |
+| `deploy` | Serverga o'rnatish | Docker Compose, HTTPS, zaxira nusxa |
 
-## 💫 About The Project
+**Serverga o'rnatish: [docs/ORNATISH.md](docs/ORNATISH.md)** · Qabul qilingan qarorlar: [docs/QARORLAR.md](docs/QARORLAR.md)
 
-[![Github-repository-preview.png](https://i.postimg.cc/RZsmkhxp/Yandex-Eats-Clone.png)](https://youtu.be/cQF_CDwFLKQ)
+## Buyurtma qanday yuradi
 
-Most people always wanted to see a Flutter project that has custom backend and custom payment gateway.
+1. Mijoz buyurtma beradi. Restoran ilovasida signal chalinadi.
+2. Operator qabul qiladi. Shu zahoti barcha bo'sh kuryerlarga taklif boradi, birinchi bosgan oladi.
+3. Kuryer restoranga keladi, oshpaz «tayyor» deb belgilaydi.
+4. Kuryer taom pulini to'laydi, operator tasdiqlaydi va buyurtmani beradi.
+5. Kuryer yo'lga chiqadi, taksometr yonadi. Mijoz kuryerni xaritada ko'radi.
+6. Kuryer yetib keladi, mijozdan taom puli va yetkazish haqini naqd oladi.
+7. Mijoz olmasa, kuryer nizo ochadi va pul masalasini egasi hal qiladi.
 
-I present for you Flutter Yandex Eats Clone, leveraging Flutter best practices!
+## Ishlab chiqish
 
-In this video, you are going to learn how to create a comprehensive food delivery app with **Firebase** and custom **Dart Frog** backend with **Neon** database.
+Kerak: Flutter 3.50, Node.js 22, PostgreSQL 16 yoki yangiroq.
 
-We are going to set up a custom payment gateway with **Stripe** and **Typescript**.
+```bash
+cd server && npm ci
+OWNER_PASSWORD=parol12345 DATABASE_URL=postgres://foydalanuvchi:parol@localhost/baxa npm run dev
+```
 
-Also, I'll teach you how to deploy your backend and payment service with **Railway.**
+```bash
+flutter pub get
+cd apps/customer && flutter run --dart-define=API_URL=https://test-manzil
+```
 
-It's not just a clone... You are going to learn about the best Flutter practices, architecture, advanced state management, and payment and beyond to be a real-world app creator.
+Testlar:
 
-This tutorial will enhance your skills a lot, so you will be fully capable of building your very own comprehensive applications with confidence and no fear.
+```bash
+cd server && TEST_DATABASE_URL=postgres://foydalanuvchi:parol@localhost/postgres npm test
+```
 
-## ⚡️ Built With
+```bash
+cd packages/baxa_core && flutter test
+```
 
-- [Flutter](https://flutter.dev/)
-- [Firebase](https://firebase.google.com/)
-- [Dart Frog](https://dartfrog.vgv.dev/)
+APK yig'ish (uchalasi, imzo kaliti `KEY_PROPERTIES` orqali beriladi):
 
-## 🚀 Getting Started
+```bash
+KEY_PROPERTIES=/yo'l/key.properties ./tool/apk.sh
+```
 
-Watch my free complete [**tutorial**](https://youtu.be/cQF_CDwFLKQ) on my channel!
+## Litsenziya
 
-With a step-by-step explanation, ensuring very smooth watching experience, you will learn to build Flutter real-world applications with confidence and no fear!
-
-**Don't forget to give a video like and subscribe to the channel! Thanks!**
-
-## ⭐️ Contributing
-
-Contributions are what make the open source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
-
-If you have a suggestion that would make this better, please fork the repo and create a pull request. You can also simply open an issue with the tag "enhancement".
-Don't forget to give the project a star! Thanks again!
-
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📝 License
-
-Distributed under the MIT License. See [MIT License](https://opensource.org/licenses/MIT) for more information.
-
-## 💭 Contact
-
-- Twitter - [@Emil Zulufov (ezIT)](https://twitter.com/EmdyEmil)
-- Email - emilzulufov.commercial@gmail.com
-
-Project Link: [https://github.com/Gambley1/yandex-eats-clone](https://github.com/Gambley1/yandex-eats-clone)
-
-## ☕️ Support
-
-Also, I would really appreciate any of your support! You can buy me a coffee and become a part of our beautiful community.
-
-Your donation will hugely help me and it will allow me to keep the next beautiful videos and tutorials high-quality and free!
-
-- [Ko-fi](https://kofi.com/emilzulufov)
-- [PayPal](https://paypal.me/emilzulufov)
-
-[license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
-[very_good_analysis_badge]: https://img.shields.io/badge/style-very_good_analysis-B22C89.svg
-[very_good_analysis_link]: https://pub.dev/packages/very_good_analysis
+Loyiha MIT litsenziyali [yandex-eats-clone](https://github.com/Gambley1/yandex-eats-clone) nusxasidan boshlangan (`LICENSE`), keyin to'liq qayta yozilgan.
+Xarita ma'lumotlari: © OpenStreetMap hissadorlari.

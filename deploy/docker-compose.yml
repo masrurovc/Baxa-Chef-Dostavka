@@ -1,0 +1,86 @@
+name: baxachef
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: baxa
+      POSTGRES_DB: baxa
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env faylida DB_PASSWORD yozilmagan}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baxa"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ../server
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://baxa:${DB_PASSWORD}@db:5432/baxa
+      DATA_DIR: /data
+      OWNER_LOGIN: ${OWNER_LOGIN:-egasi}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?.env faylida OWNER_PASSWORD yozilmagan}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_GATEWAY_TOKEN: ${TELEGRAM_GATEWAY_TOKEN:-}
+      GOOGLE_SERVICES_FILE: /secrets/google-services.json
+      FIREBASE_ACCOUNT_FILE: /secrets/firebase-account.json
+      OSRM_URL: http://osrm:5000
+    volumes:
+      - data:/data
+      - ./secrets:/secrets:ro
+    logging: &logs
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  # Yo'l masofasi. Xaritani install.sh tayyorlaydi; u ishlamasa server taxminiy masofaga o'tadi.
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld /map/uzbekistan.osrm
+    volumes: [./map:/map:ro]
+    profiles: [map]
+    logging: *logs
+
+  # HTTPS sertifikatini o'zi oladi va yangilaydi
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      DOMAIN: ${DOMAIN:-baxachef.uz}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./site:/srv:ro
+      - caddy:/data
+    logging: *logs
+
+  # Har kuni bazaning zaxira nusxasi, oxirgi 14 kunlik saqlanadi
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGUSER: baxa
+      PGPASSWORD: ${DB_PASSWORD}
+      PGDATABASE: baxa
+    volumes: [./backups:/backups]
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/baxa-$$(date +%Y%m%d-%H%M).dump
+          pg_dump -Fc -f $$f.part && mv $$f.part $$f && find /backups -name 'baxa-*.dump' -mtime +14 -delete
+          sleep 86400
+        done
+
+volumes:
+  db:
+  data:
+  caddy:
