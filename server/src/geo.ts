@@ -24,6 +24,16 @@ export async function routeDistance(aLat: number, aLng: number, bLat: number, bL
   }
 }
 
+/** Xarita xizmati haqiqatan javob beryaptimi: /health shu orqali ko'rsatadi. */
+export async function osrmAlive(): Promise<boolean> {
+  if (!config.osrmUrl) return false
+  try {
+    return (await fetch(`${config.osrmUrl}/nearest/v1/driving/69.2406,41.3111`, { signal: AbortSignal.timeout(1500) })).ok
+  } catch {
+    return false
+  }
+}
+
 const geoCache = new Map<string, unknown>()
 let queue: Promise<unknown> = Promise.resolve()
 

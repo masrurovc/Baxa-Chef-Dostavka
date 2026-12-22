@@ -66,7 +66,7 @@ Qayta ishga tushiring. Yo'l xaritasi tayyorlangani uchun birinchi safar 10-20 da
 /opt/baxachef/deploy/install.sh
 ```
 
-Tekshirish: brauzerda `https://api.baxachef.uz/health` ni oching. `"bot":true` va `"gateway":true` chiqishi kerak.
+Tekshirish: brauzerda `https://api.baxachef.uz/health` ni oching. `"bot":true`, `"gateway":true` va `"map":true` chiqishi kerak.
 
 ## 5. Ilovalarni tarqatish
 
@@ -143,7 +143,7 @@ cd /opt/baxachef/deploy && docker compose ps && docker compose logs --tail 100 a
 | `"bot":false` | Bot tokeni noto'g'ri yoki server `api.telegram.org` ga chiqa olmayapti |
 | Kod kelmayapti | Gateway balansi tugagan yoki raqam Telegramda yo'q. Logda `[gateway]` qatorini ko'ring |
 | HTTPS ochilmayapti | Domen hali server IP'siga ulanmagan yoki 80/443-port band. `docker compose logs caddy` |
-| Masofa noaniq | Yo'l xaritasi tayyorlanmagan. `install.sh` ni qayta ishga tushiring |
+| `"map":false` | Yo'l xaritasi tayyorlanmagan, masofa taxminiy hisoblanadi. `install.sh` ni qayta ishga tushiring |
 
 ## iOS
 

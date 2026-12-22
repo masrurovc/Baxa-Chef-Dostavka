@@ -13,7 +13,7 @@ import { actorByToken, hash, logout, requireRole } from "./auth.js"
 import { config } from "./config.js"
 import { one, pool } from "./db.js"
 import { AppError } from "./errors.js"
-import { reverseGeocode, searchAddress, tile } from "./geo.js"
+import { osrmAlive, reverseGeocode, searchAddress, tile } from "./geo.js"
 import { join } from "./hub.js"
 import { getMenu } from "./menu.js"
 import { firebaseOptions, pushEnabled } from "./push.js"
@@ -49,7 +49,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.get("/health", async () => {
     await pool.query("SELECT 1")
-    return { ok: true, bot: botUsername() !== "", gateway: config.gatewayToken !== "", push: pushEnabled, osrm: config.osrmUrl !== "" }
+    return { ok: true, bot: botUsername() !== "", gateway: config.gatewayToken !== "", push: pushEnabled, map: await osrmAlive() }
   })
 
   const firebase = firebaseOptions()
