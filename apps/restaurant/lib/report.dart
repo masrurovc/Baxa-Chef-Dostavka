@@ -136,8 +136,8 @@ class _ReportPageState extends State<ReportPage> {
         title: tr('money_flow'),
         child: Column(children: [
           Pair(tr('gross'), sum(n('gross'))),
-          Pair(tr('discount'), '−${sum(n('discounts'))}'),
-          Pair(tr('bonus_spent_total'), '−${sum(n('bonus_used'))}'),
+          if (n('discounts') > 0) Pair(tr('discount'), '−${sum(n('discounts'))}'),
+          if (n('bonus_used') > 0) Pair(tr('bonus_spent_total'), '−${sum(n('bonus_used'))}'),
           const Divider(height: 18),
           Pair(tr('revenue_net'), sum(n('revenue')), bold: true),
           const SizedBox(height: 8),

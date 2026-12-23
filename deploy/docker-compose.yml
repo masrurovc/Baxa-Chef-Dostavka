@@ -33,6 +33,9 @@ services:
       GOOGLE_SERVICES_FILE: /secrets/google-services.json
       FIREBASE_ACCOUNT_FILE: /secrets/firebase-account.json
       OSRM_URL: http://osrm:5000
+      PUBLIC_URL: https://api.${DOMAIN:-baxachef.uz}
+      # Karta to'lovi: bank ulanganda to'ldiriladi (docs/TOLOV.md). Bo'sh bo'lsa, faqat naqd
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-}
     volumes:
       - data:/data
       - ./secrets:/secrets:ro

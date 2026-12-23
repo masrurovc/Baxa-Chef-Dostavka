@@ -97,7 +97,8 @@ class _ColumnChartState extends State<ColumnChart> with SingleTickerProviderStat
 num _nice(num top) {
   if (top <= 0) return 1;
   final e = pow(10, (log(top) / ln10).floor());
-  for (final m in [1, 2, 2.5, 4, 5, 10]) {
+  // Kichik sonlarda 2,5 bo'lmaydi: buyurtma yarimta bo'lmaydi
+  for (final m in e > 1 ? [1, 2, 2.5, 4, 5, 10] : [1, 2, 4, 5, 10]) {
     if (top <= m * e) return max(m * e, 1);
   }
   return 10 * e;
@@ -121,7 +122,9 @@ class _Columns extends CustomPainter {
     const bottom = 24.0;
     final h = size.height - bottom - 8, w = size.width - axis;
     final top = _nice(data.map((d) => d.total).reduce(max));
-    final ticks = top >= 4 ? 4 : top.toInt().clamp(1, 4);
+    // Chiziqlar orasi doim yaxlit son: 0, 10, 20… (13, 25, 38 emas)
+    final lead = top / pow(10, (log(top) / ln10 + 1e-9).floor());
+    final ticks = top < 4 ? top.toInt().clamp(1, 4) : lead == 2 || lead == 4 ? 4 : 5;
     for (var i = 0; i <= ticks; i++) {
       final y = 8 + h - h * i / ticks;
       canvas.drawLine(Offset(axis, y), Offset(size.width, y), Paint()..strokeWidth = 1..color = i == 0 ? const Color(0xFFCDBFB0) : _grid);

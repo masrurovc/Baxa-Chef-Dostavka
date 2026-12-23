@@ -3,11 +3,13 @@ import { many, one, pool, tx, type Db, type Row } from "./db.js"
 import { AppError, badState, notFound } from "./errors.js"
 import { routeDistance } from "./geo.js"
 import { emit } from "./hub.js"
+import { creditDispute, settleCourier } from "./ledger.js"
 import { bonusFor, checkPromo, settleBonus, spendBonus } from "./loyalty.js"
-import { addPoint, distanceFare, haversine, maxFare, meterView, type Point, type TripState } from "./meter.js"
+import { distanceFare, haversine, judgePoint, maxFare, meterView, type MeterView, type Point, type TripState } from "./meter.js"
 import { findRoute } from "./navigation.js"
+import { cardEnabled, checkPayment, openPayment, openPayments, requestRefund, runRefunds } from "./payments.js"
 import { push } from "./push.js"
-import { getSettings, isOpen } from "./settings.js"
+import { courierBonuses, getSettings, isOpen } from "./settings.js"
 import { money, text, type TextKey } from "./texts.js"
 
 export const ACTIVE = ["preparing", "ready", "on_way", "arrived"]
@@ -22,6 +24,10 @@ const SELECT = `
        'variant_id', i.variant_id, 'addons', i.addons, 'unit_price', i.unit_price, 'qty', i.qty, 'comment', i.comment) ORDER BY i.id), '[]')
      FROM order_items i WHERE i.order_id = o.id) AS items,
     to_jsonb(t) AS trip, to_jsonb(d) AS dispute, to_jsonb(rv) AS review,
+    (SELECT json_build_object('status', p.status, 'url', p.url, 'amount', p.amount, 'paid_at', p.paid_at, 'provider', p.provider,
+       'refunded', (SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'done'),
+       'refunding', (SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'pending'))
+     FROM payments p WHERE p.order_id = o.id ORDER BY p.created_at DESC LIMIT 1) AS payment,
     u.name AS u_name, u.phone AS u_phone, u.telegram_id AS u_tg, u.telegram_username AS u_tg_name, u.lang AS u_lang,
     u.blocked AS u_blocked, u.staff_note AS u_note, u.no_show_count AS u_no_show, u.refused_count AS u_refused,
     (SELECT count(*)::int FROM orders x WHERE x.user_id = o.user_id AND x.status = 'completed') AS u_completed,
@@ -47,24 +53,37 @@ export async function queryOrders(where: string, params: unknown[], tail = "ORDE
   return rows
 }
 
-/** Chegirma va bonusdan keyingi taom puli: kuryer restoranga, mijoz kuryerga shuni to'laydi. */
+/** Chegirma va bonusdan keyingi taom puli. Naqdda kuryer restoranga shuni to'laydi, kartada mijoz to'lab bo'lgan. */
 const foodTotal = (o: Row): number => o.items_total - o.discount - o.bonus_used
+
+/** Mijoz to'laydigan jami summa: buyurtma paytida belgilanadi, taksometr uni o'zgartirmaydi. */
+const orderTotal = (o: Row): number => foodTotal(o) + (o.customer_fee ?? 0)
+/** Kuryer haqi: yakunlangan bo'lsa muzlatilgani, yo'lda bo'lsa taksometr, undan oldin taxminiy. */
+const courierFee = (o: Row): number => (o.type === "pickup" ? 0 : (o.delivery_fee ?? (o.trip ? meterView(o, o.trip).fee : o.est_fee)))
+
+/** Mijozga taksometrning puli emas, faqat harakati ko'rinadi. Uning narxi qat'iy. */
+const movement = (m: MeterView, fee: number) => ({ ...m, distance_fare: fee, waiting_fare: 0, waiting_min: 0, bonus: 0, fee, max_fee: fee, capped: false, estimated: false })
 
 const base = (o: Row) => {
   const meter = o.trip ? meterView(o, o.trip) : null
-  const fee = o.type === "pickup" ? 0 : (o.delivery_fee ?? (meter ? meter.fee : o.est_fee))
+  const fee = courierFee(o)
   return {
     id: o.id, number: Number(o.number), type: o.type, status: o.status, courier_state: o.courier_state,
     items: o.items, items_total: o.items_total, address: o.address, address_details: o.address_details,
     lat: o.lat, lng: o.lng, far: o.far, comment: o.comment, change_from: o.change_from,
     est_distance_m: o.est_distance_m, est_fee: o.est_fee, max_fee: o.max_fee, delivery_fee: o.delivery_fee, tariff: o.tariff,
     discount: o.discount, promo_code: o.promo_code, bonus_used: o.bonus_used, bonus_earned: o.bonus_earned, food_total: foodTotal(o),
-    total: foodTotal(o) + fee, fee, meter, prep_minutes: o.prep_minutes, cancel_reason: o.cancel_reason,
+    customer_fee: o.customer_fee ?? 0, payment_method: o.payment_method, payment: o.payment && { ...o.payment, url: null },
+    total: orderTotal(o), fee, meter, prep_minutes: o.prep_minutes, cancel_reason: o.cancel_reason,
     created_at: o.created_at, accepted_at: o.accepted_at, ready_at: o.ready_at, handover_at: o.handover_at, finished_at: o.finished_at,
   }
 }
 export const customerView = (o: Row) => ({
   ...base(o),
+  // Kuryer haqi va restoran subsidiyasi mijozga yuborilmaydi
+  fee: o.customer_fee ?? 0, est_fee: o.customer_fee ?? 0, max_fee: o.customer_fee ?? 0, delivery_fee: o.customer_fee ?? 0, tariff: null,
+  meter: o.trip ? movement(meterView(o, o.trip), o.customer_fee ?? 0) : null,
+  payment: o.payment && { ...o.payment, provider: undefined, url: o.status === "awaiting_payment" ? o.payment.url : null },
   courier: o.courier_id && (ACTIVE.includes(o.status) || o.status === "completed")
     ? { name: o.c_name, transport: o.c_transport, plate: o.c_plate, phone: ACTIVE.includes(o.status) ? o.c_phone : "" }
     : null,
@@ -74,10 +93,18 @@ export const cookView = (o: Row) => ({
   id: o.id, number: Number(o.number), type: o.type, status: o.status, items: o.items, comment: o.comment,
   prep_minutes: o.prep_minutes, created_at: o.created_at, accepted_at: o.accepted_at, ready_at: o.ready_at,
 })
+/** Kuryer qo'lidagi pul: restoranga qancha beradi, mijozdan qancha oladi va qancha ishlaydi. */
+const courierCash = (o: Row) => {
+  const cash = o.payment_method === "cash"
+  return {
+    pay_restaurant: cash ? foodTotal(o) : 0, collect: cash ? orderTotal(o) : 0, balance_change: courierFee(o) - (cash ? (o.customer_fee ?? 0) : 0),
+    courier_bonus: o.courier_bonus, courier_bonuses: o.courier_bonuses,
+  }
+}
 export const courierView = (o: Row) => {
   const open = ACTIVE.includes(o.status) || o.dispute?.status === "open"
   return {
-    ...base(o),
+    ...base(o), ...courierCash(o),
     dispute: o.dispute,
     customer: open ? { name: o.u_name, phone: o.u_phone, telegram_username: o.u_tg_name } : { name: o.u_name, phone: "", telegram_username: null },
   }
@@ -93,7 +120,7 @@ export async function deskView(o: Row) {
     if (o.far) hints.push("far")
   }
   return {
-    ...base(o), call_hints: hints, confirmed_call: o.confirmed_call,
+    ...base(o), ...courierCash(o), call_hints: hints, confirmed_call: o.confirmed_call,
     customer: {
       id: o.user_id, name: o.u_name, phone: o.u_phone, telegram_id: Number(o.u_tg), telegram_username: o.u_tg_name, blocked: o.u_blocked,
       staff_note: o.u_note, no_show_count: o.u_no_show, refused_count: o.u_refused, completed_count: o.u_completed,
@@ -106,13 +133,15 @@ export async function deskView(o: Row) {
 }
 export const offerView = (o: Row) => ({
   id: o.id, number: Number(o.number), status: o.status, items_total: foodTotal(o), address: o.address, lat: o.lat, lng: o.lng, far: o.far,
-  est_distance_m: o.est_distance_m, est_fee: o.est_fee, max_fee: o.max_fee, accepted_at: o.accepted_at, prep_minutes: o.prep_minutes,
+  est_distance_m: o.est_distance_m, est_fee: o.est_fee, max_fee: o.max_fee, payment_method: o.payment_method, ...courierCash(o), accepted_at: o.accepted_at, prep_minutes: o.prep_minutes,
 })
 
 /** O'zgargan buyurtmani hamma tegishli ilovalarga tarqatadi. */
 async function broadcast(id: string): Promise<Row> {
   const o = await loadOrder(id)
   emit(`user:${o.user_id}`, "order", customerView(o))
+  // To'lanmagan karta buyurtmasi restoranga ko'rinmaydi
+  if (o.status === "awaiting_payment" || o.status === "expired") return o
   emit(DESK, "order", await deskView(o))
   emit("role:cook", "order", cookView(o))
   if (o.courier_id) emit(`staff:${o.courier_id}`, "order", courierView(o))
@@ -143,6 +172,7 @@ export interface OrderInput {
   address: string; address_details: string; lat: number | null; lng: number | null
   comment: string; change_from: number | null; expected_items_total: number | null
   promo_code: string; use_bonus: boolean; expected_food_total: number | null
+  payment_method: "cash" | "card"; expected_total: number | null
 }
 
 async function priceItems(items: OrderInput["items"]) {
@@ -170,12 +200,17 @@ export async function quote(user: Actor, input: Pick<OrderInput, "type" | "items
   const s = await getSettings()
   const items = await priceItems(input.items)
   const items_total = items.reduce((sum, i) => sum + i.unit_price * i.qty, 0)
-  let delivery = { est_distance_m: 0, est_fee: 0, max_fee: 0, far: false }
+  const bonuses = input.type === "delivery" ? courierBonuses(s.tariff) : []
+  const courier_bonus = bonuses.reduce((sum, b) => sum + b.amount, 0)
+  let delivery = { est_distance_m: 0, est_fee: 0, max_fee: 0, far: false, customer_fee: 0 }
   if (input.type === "delivery") {
     if (input.lat == null || input.lng == null) throw new AppError("address_required")
     const meters = await routeDistance(s.lat, s.lng, input.lat, input.lng)
-    const est_fee = distanceFare(s.tariff, meters)
-    delivery = { est_distance_m: meters, est_fee, max_fee: maxFare(s.tariff, est_fee), far: meters > s.zone_km * 1000 }
+    const fare = distanceFare(s.tariff, meters)
+    delivery = {
+      est_distance_m: meters, est_fee: fare + courier_bonus, max_fee: maxFare(s.tariff, fare), far: meters > s.zone_km * 1000,
+      customer_fee: distanceFare(s.delivery_tariff, meters),
+    }
   }
   const promo = input.promo_code ? await checkPromo(input.promo_code, user.id, items_total, db) : { promo: null, discount: 0, error: null }
   const balance = (await one("SELECT bonus_balance FROM users WHERE id = $1", [user.id], db))!.bonus_balance as number
@@ -185,15 +220,22 @@ export async function quote(user: Actor, input: Pick<OrderInput, "type" | "items
   return {
     items, items_total, discount: promo.discount, promo_code: promo.promo?.code ?? null, promo_id: promo.promo?.id ?? null, promo_error: promo.error,
     bonus_balance: balance, bonus_available, bonus_used, bonus_earn: Math.floor((food_total * s.bonus_percent) / 100), food_total,
-    ...delivery, total: food_total + delivery.est_fee, min_order: s.min_order, open: isOpen(s), tariff: s.tariff,
+    ...delivery, courier_bonus, courier_bonuses: bonuses, total: food_total + delivery.customer_fee, min_order: s.min_order, open: isOpen(s), tariff: s.tariff, delivery_tariff: s.delivery_tariff,
   }
 }
+/** Mijozga ko'rinadigan hisob: kuryer tarifi va haqi bunda yo'q. */
+export async function publicQuote(...args: Parameters<typeof quote>) {
+  const { courier_bonus: _a, courier_bonuses: _b, tariff: _c, delivery_tariff, ...q } = await quote(...args)
+  return { ...q, est_fee: q.customer_fee, max_fee: q.customer_fee, tariff: { ...delivery_tariff, cap_percent: 0, wait_free_min: 0, wait_per_min: 0, wait_max_min: 0 }, card: cardEnabled() }
+}
 
-export async function createOrder(user: Actor, input: OrderInput) {
+export async function createOrder(user: Actor, input: OrderInput, baseUrl = "") {
   const existing = await one("SELECT id FROM orders WHERE user_id = $1 AND client_key = $2", [user.id, input.client_key])
-  if (existing) return customerView(await loadOrder(existing.id))
+  if (existing) return withPayment(existing.id, baseUrl)
   if (user.row.blocked) throw new AppError("blocked", 403)
   if (!user.row.phone_verified_at) throw new AppError("phone_required")
+  const card = input.payment_method === "card"
+  if (card && !cardEnabled()) throw new AppError("payment_unavailable", 503)
   const q = await quote(user, input)
   if (!q.open) throw new AppError("closed", 409)
   if (q.items_total < q.min_order) throw new AppError("min_order", 400, { min_order: q.min_order })
@@ -202,10 +244,12 @@ export async function createOrder(user: Actor, input: OrderInput) {
   }
   if (q.promo_error) throw new AppError(q.promo_error, 409)
   if (input.expected_food_total != null && input.expected_food_total !== q.food_total) throw new AppError("price_changed", 409, { items_total: q.items_total })
+  if (input.expected_total != null && input.expected_total !== q.total) throw new AppError("price_changed", 409, { items_total: q.items_total })
+  if (card && q.total <= 0) throw new AppError("invalid")
   if (input.type === "delivery" && !input.address.trim()) throw new AppError("address_required")
   const id = await tx(async (db) => {
     await one("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.id], db)
-    const open = await one("SELECT count(*)::int AS n FROM orders WHERE user_id = $1 AND status IN ('new','preparing','ready','on_way','arrived')", [user.id], db)
+    const open = await one("SELECT count(*)::int AS n FROM orders WHERE user_id = $1 AND status IN ('awaiting_payment','new','preparing','ready','on_way','arrived')", [user.id], db)
     if (open!.n >= 3) throw new AppError("too_many_orders", 409)
     // Promokod va bonus foydalanuvchi qulflangan holda qayta tekshiriladi: ikki parallel buyurtma bitta bonusni ikki marta ishlata olmaydi
     if (input.promo_code) {
@@ -217,11 +261,13 @@ export async function createOrder(user: Actor, input: OrderInput) {
     const delivery = input.type === "delivery"
     const o = await one(
       `INSERT INTO orders (client_key, user_id, type, items_total, address, address_details, lat, lng, far, comment, change_from,
-         est_distance_m, est_fee, max_fee, tariff, discount, promo_id, promo_code, bonus_used)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT (user_id, client_key) DO NOTHING RETURNING id`,
+         est_distance_m, est_fee, max_fee, tariff, discount, promo_id, promo_code, bonus_used,
+         customer_fee, delivery_tariff, courier_bonus, courier_bonuses, payment_method, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) ON CONFLICT (user_id, client_key) DO NOTHING RETURNING id`,
       [input.client_key, user.id, input.type, q.items_total, delivery ? input.address : "", delivery ? input.address_details : "",
         delivery ? input.lat : null, delivery ? input.lng : null, q.far, input.comment, input.change_from,
-        q.est_distance_m, q.est_fee, q.max_fee, JSON.stringify(q.tariff), q.discount, q.promo_id, q.promo_code, q.bonus_used], db)
+        q.est_distance_m, q.est_fee, q.max_fee, JSON.stringify(q.tariff), q.discount, q.promo_id, q.promo_code, q.bonus_used,
+        q.customer_fee, JSON.stringify(q.delivery_tariff), q.courier_bonus, JSON.stringify(q.courier_bonuses), input.payment_method, card ? "awaiting_payment" : "new"], db)
     if (!o) return (await one("SELECT id FROM orders WHERE user_id = $1 AND client_key = $2", [user.id, input.client_key], db))!.id as string
     await spendBonus(db, { id: o.id, user_id: user.id }, q.bonus_used)
     for (const i of q.items) {
@@ -232,20 +278,84 @@ export async function createOrder(user: Actor, input: OrderInput) {
     await log(o.id, "created", user, "", db)
     return o.id as string
   })
+  if (card) return withPayment(id, baseUrl)
+  return customerView(await announce(id))
+}
+
+/** Restoranga yangi buyurtmani bildiradi: naqdda darhol, kartada pul tushgach. */
+async function announce(id: string): Promise<Row> {
   const o = await broadcast(id)
   emit(DESK, "new_order", { id })
   push({ roles: ["operator", "owner"] }, "staff_new_order", { n: Number(o.number), sum: money(foodTotal(o)) }, { type: "new_order", order_id: id }, true)
-  return customerView(o)
+  return o
 }
 
+// ---------- Karta to'lovi ----------
+
+/** To'lov kutayotgan buyurtma bo'lsa, bank havolasini ochadi. Bank ishlamasa ham buyurtma saqlanadi, mijoz qayta urinadi. */
+export async function withPayment(id: string, baseUrl: string) {
+  const o = await loadOrder(id)
+  if (o.status !== "awaiting_payment") return customerView(o)
+  await openPayment(id, baseUrl).catch((e) => { if (!(e instanceof AppError)) throw e })
+  return customerView(await loadOrder(id))
+}
+
+/** Bank tasdiqlagan to'lov. Buyurtma allaqachon bekor bo'lgan bo'lsa, pul to'liq qaytariladi. */
+async function onPaid(o: Row, db: Db): Promise<void> {
+  if (o.status === "awaiting_payment") {
+    // Restoran uchun buyurtma shu paytda boshlanadi: qabul qilish muddati to'lovdan hisoblanadi
+    await db.query("UPDATE orders SET status = 'new', created_at = now() WHERE id = $1", [o.id])
+    await log(o.id, "paid", null, "", db)
+  } else await requestRefund(db, o.id, "late_payment")
+}
+export async function confirmPayment(paymentId: string): Promise<void> {
+  const before = await one("SELECT o.id, o.status FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.id = $1", [paymentId])
+  if (!before) return
+  const status = await checkPayment(paymentId, onPaid)
+  const o = await loadOrder(before.id)
+  if (before.status === "awaiting_payment" && o.status === "new") await announce(o.id)
+  else if (status !== "created") {
+    await broadcast(o.id)
+    if (status === "mismatch") emit("role:owner", "payment_problem", { id: o.id, number: Number(o.number) })
+  }
+  await runRefunds()
+}
+/** Ilovaga qaytgan mijoz bankni kutmasligi uchun holat darhol so'raladi. */
+export async function refreshPayment(user: Actor, id: string, baseUrl: string, open: boolean) {
+  const o = await one("SELECT user_id FROM orders WHERE id = $1", [id])
+  if (!o || o.user_id !== user.id) throw notFound()
+  const p = await one("SELECT id FROM payments WHERE order_id = $1 AND status = 'created' AND external_id IS NOT NULL", [id])
+  if (p) await confirmPayment(p.id)
+  return open ? withPayment(id, baseUrl) : customerView(await loadOrder(id))
+}
+export async function sweepPayments(): Promise<void> {
+  const s = await getSettings()
+  for (const p of await openPayments()) await confirmPayment(p.id).catch((e) => console.error("[to'lov]", p.id, (e as Error).message))
+  const late = await many("SELECT id FROM orders WHERE status = 'awaiting_payment' AND created_at < now() - make_interval(mins => $1)", [s.payment_timeout_min])
+  for (const o of late) {
+    await tx(async (db) => {
+      await move(o.id, "status = 'expired', cancel_reason = 'unpaid', finished_at = now()", "status = 'awaiting_payment'", [], db)
+      await settleBonus(db, o.id)
+      await log(o.id, "expired", null, "", db)
+    }).then(() => broadcast(o.id)).catch(() => {})
+  }
+  await runRefunds()
+}
+/** Bekor bo'lgan karta buyurtmasining puli shu tranzaksiyada qaytarishga yoziladi, keyin bankka yuboriladi. */
+const sendRefunds = (): void => void runRefunds().catch((e) => console.error("[qaytarish]", (e as Error).message))
+
 export async function cancelByCustomer(user: Actor, id: string) {
-  await tx(async (db) => {
-    await move(id, "status = 'cancelled', cancel_reason = 'customer', finished_at = now()", "user_id = $2 AND status = 'new'", [user.id], db)
+  const paid = await tx(async (db) => {
+    const before = await one("SELECT status FROM orders WHERE id = $1 FOR UPDATE", [id], db)
+    await move(id, "status = 'cancelled', cancel_reason = 'customer', finished_at = now()", "user_id = $2 AND status IN ('new','awaiting_payment')", [user.id], db)
     await settleBonus(db, id)
+    await requestRefund(db, id, "customer")
     await log(id, "cancelled", user, "", db)
+    return before!.status !== "awaiting_payment"
   })
+  sendRefunds()
   const o = await broadcast(id)
-  push({ roles: ["operator", "owner"] }, "staff_cancelled", { n: Number(o.number) }, { type: "order", order_id: id })
+  if (paid) push({ roles: ["operator", "owner"] }, "staff_cancelled", { n: Number(o.number) }, { type: "order", order_id: id })
   return customerView(o)
 }
 
@@ -277,8 +387,10 @@ export async function reject(staff: Actor | null, id: string, reason: string) {
   await tx(async (db) => {
     await move(id, "status = 'rejected', cancel_reason = $2, finished_at = now()", "status = 'new'", [reason], db)
     await settleBonus(db, id)
+    await requestRefund(db, id, "rejected")
     await log(id, "rejected", staff, reason, db)
   })
+  sendRefunds()
   const o = await broadcast(id)
   tell(o, "order_rejected", { reason: reason === "timeout" ? text("reason_timeout", o.u_lang) : reason })
   return deskView(o)
@@ -290,9 +402,11 @@ export async function cancelByStaff(staff: Actor, id: string, reason: string) {
     await move(id, "status = 'cancelled', courier_state = 'none', cancel_reason = $2, finished_at = now()",
       "status IN ('new','preparing','ready') AND courier_state <> 'paid'", [reason], db)
     await settleBonus(db, id)
+    await requestRefund(db, id, "cancelled")
     await log(id, "cancelled", staff, reason, db)
     return before?.courier_id as string | null
   })
+  sendRefunds()
   const o = await broadcast(id)
   emit("role:courier", "offer_gone", { id })
   if (courier) push({ staff: courier }, "courier_removed", { n: Number(o.number) }, { type: "order", order_id: id }, true)
@@ -309,7 +423,7 @@ export async function markReady(staff: Actor, id: string) {
   return staff.role === "cook" ? cookView(o) : deskView(o)
 }
 
-/** Restoran kuryerdan taom pulini oldi va buyurtmani berdi. */
+/** Restoran buyurtmani berdi. Naqdda kuryerdan taom pulini oladi, kartada kuryer hech narsa to'lamaydi. */
 export async function handover(staff: Actor, id: string) {
   await move(id, "courier_state = 'paid', handover_at = now()", "type = 'delivery' AND status = 'ready' AND courier_state = 'at_restaurant'")
   await log(id, "handover", staff)
@@ -358,12 +472,13 @@ export async function assign(staff: Actor, id: string, courierId: string | null)
   return deskView(o)
 }
 
-export async function resolveDispute(owner: Actor, id: string, input: { decision: "refund" | "no_refund" | "delivered"; refund_amount: number; note: string }) {
+export async function resolveDispute(owner: Actor, id: string, input: { decision: "refund" | "no_refund" | "delivered"; refund_amount: number; customer_refund: number; note: string }) {
   await tx(async (db) => {
     const o = await one("SELECT * FROM orders WHERE id = $1 FOR UPDATE", [id], db)
     if (!o) throw notFound()
     const refund = input.decision === "refund" ? input.refund_amount : 0
-    if (refund > foodTotal(o) + (o.delivery_fee ?? 0)) throw new AppError("refund_too_big")
+    // Kartada kuryer taom puliga aralashmagan, unga faqat o'z haqi qaytariladi
+    if (refund > (o.payment_method === "cash" ? foodTotal(o) : 0) + (o.delivery_fee ?? 0)) throw new AppError("refund_too_big")
     const d = await one(
       `UPDATE disputes SET status = 'resolved', decision = $2, refund_amount = $3, owner_note = $4, resolved_by = $5, resolved_at = now()
        WHERE order_id = $1 AND status = 'open' RETURNING *`, [id, input.decision, refund, input.note, owner.id], db)
@@ -372,8 +487,12 @@ export async function resolveDispute(owner: Actor, id: string, input: { decision
     await move(id, "status = $2, cancel_reason = $3", "status = 'disputed'", [delivered ? "completed" : "failed", delivered ? null : d.reason], db)
     if (!delivered) await db.query("UPDATE users SET refused_count = refused_count + 1 WHERE id = $1", [o.user_id])
     await settleBonus(db, id)
+    await settleCourier(db, id)
+    await creditDispute(db, o, refund)
+    if (input.customer_refund > 0) await requestRefund(db, id, "dispute", input.customer_refund, owner.id)
     await log(id, `dispute_${input.decision}`, owner, input.note, db)
   })
+  sendRefunds()
   const o = await broadcast(id)
   push({ staff: o.courier_id }, "courier_dispute", { n: Number(o.number), sum: money(o.dispute.refund_amount) }, { type: "order", order_id: id })
   return deskView(o)
@@ -453,9 +572,11 @@ export async function track(courier: Actor, id: string, points: (Omit<Point, "at
         t.last_lat = p.lat
         t.last_lng = p.lng
         if (!t.wait_started_at && haversine(p.lat, p.lng, o.lat, o.lng) <= NEAR_ADDRESS_M) t.wait_started_at = new Date()
-      } else if (addPoint(t, p)) {
-        if ((t.speed_kmh ?? 0) > limit) t.overspeed = (t.overspeed ?? 0) + 1
-        await db.query("INSERT INTO trip_points (order_id, at, lat, lng) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING", [id, p.at, p.lat, p.lng])
+      } else {
+        const verdict = judgePoint(t, p)
+        if (verdict === "ok" && (t.speed_kmh ?? 0) > limit) t.overspeed = (t.overspeed ?? 0) + 1
+        await db.query("INSERT INTO trip_points (order_id, at, lat, lng, distance_m, speed_kmh, accuracy, verdict) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING",
+          [id, p.at, p.lat, p.lng, t.distance_m, verdict === "ok" ? t.speed_kmh : null, p.accuracy, verdict])
       }
     }
     await db.query(
@@ -467,8 +588,10 @@ export async function track(courier: Actor, id: string, points: (Omit<Point, "at
   const o = await loadOrder(id)
   await refreshEta(o)
   const meter = meterView(o, o.trip)
-  emit([`user:${o.user_id}`, ...DESK, `staff:${courier.id}`], "meter", { order_id: id, total: foodTotal(o) + meter.fee, ...meter })
-  return { total: foodTotal(o) + meter.fee, ...meter }
+  const total = orderTotal(o)
+  emit([...DESK, `staff:${courier.id}`], "meter", { order_id: id, total, ...meter })
+  emit(`user:${o.user_id}`, "meter", { order_id: id, total, ...movement(meter, o.customer_fee) })
+  return { total, ...meter }
 }
 
 const etaAt = new Map<string, number>()
@@ -501,11 +624,24 @@ export async function arrive(courier: Actor, id: string) {
     await log(id, "arrived", courier, near ? "" : "GPS manzildan uzoqda", db)
   })
   const o = await broadcast(id)
-  tell(o, "order_arrived", { sum: money(customerView(o).total) })
+  if (o.payment_method === "cash") tell(o, "order_arrived", { sum: money(orderTotal(o)) })
+  else tell(o, "order_arrived_paid")
   return courierView(o)
 }
 
-/** Yakuniy yetkazish haqini server muzlatadi, ilovadan summa qabul qilinmaydi. */
+/** Taksometr jurnali: har bir nuqta, o'sha paytdagi masofa, tezlik va kuryer haqi. Restoran hisobni shundan tekshiradi. */
+export async function taximeterLog(o: Row) {
+  if (!o.trip) throw notFound()
+  const points = await many("SELECT at, lat, lng, distance_m, speed_kmh, accuracy, verdict FROM trip_points WHERE order_id = $1 ORDER BY at", [o.id])
+  const m = meterView(o, o.trip)
+  return {
+    order_id: o.id, number: Number(o.number), tariff: o.tariff, meter: m, est_distance_m: o.est_distance_m, est_fee: o.est_fee, customer_fee: o.customer_fee,
+    courier_fee: courierFee(o), restaurant_part: (o.customer_fee ?? 0) - courierFee(o), bonuses: o.courier_bonuses, arrived_at: o.trip.arrived_at, finished_at: o.finished_at, arrived_far: o.trip.arrived_far,
+    points: points.map((p) => ({ ...p, fee: p.distance_m == null ? null : Math.min(distanceFare(o.tariff, p.distance_m), o.max_fee) + (o.courier_bonus ?? 0) })),
+  }
+}
+
+/** Yakuniy kuryer haqini server muzlatadi, ilovadan summa qabul qilinmaydi. */
 async function freezeFee(id: string, db: Db): Promise<void> {
   const o = await loadOrder(id, db)
   await db.query("UPDATE orders SET delivery_fee = $2 WHERE id = $1", [id, meterView(o, o.trip).fee])
@@ -516,6 +652,7 @@ export async function complete(courier: Actor, id: string) {
     await move(id, "status = 'completed', finished_at = now()", "courier_id = $2 AND status = 'arrived'", [courier.id], db)
     await freezeFee(id, db)
     await settleBonus(db, id)
+    await settleCourier(db, id)
     await log(id, "completed", courier, "", db)
   })
   const o = await broadcast(id)

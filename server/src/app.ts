@@ -16,6 +16,8 @@ import { AppError } from "./errors.js"
 import { osrmAlive, reverseGeocode, searchAddress, tile } from "./geo.js"
 import { join } from "./hub.js"
 import { getMenu } from "./menu.js"
+import { cardEnabled, testPayments } from "./payments.js"
+import { paymentRoutes } from "./routes-pay.js"
 import { firebaseOptions, pushEnabled } from "./push.js"
 import { courierRoutes } from "./routes-courier.js"
 import { customerRoutes } from "./routes-customer.js"
@@ -56,7 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.get("/health", async () => {
     await pool.query("SELECT 1")
-    return { ok: true, bot: botUsername() !== "", gateway: config.gatewayToken !== "", push: pushEnabled, map: await osrmAlive() }
+    return { ok: true, bot: botUsername() !== "", gateway: config.gatewayToken !== "", push: pushEnabled, map: await osrmAlive(), card: cardEnabled() ? (testPayments() ? "sinov" : true) : false }
   })
 
   const firebase = firebaseOptions()
@@ -64,7 +66,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     const s = await getSettings()
     return {
       name: s.name, phone: s.phone, address: s.address, lat: s.lat, lng: s.lng, hours: s.hours, paused: s.paused, open: isOpen(s),
-      min_order: s.min_order, zone_km: s.zone_km, tariff: s.tariff, booking_hours: s.booking_hours, bot: botUsername(), firebase,
+      min_order: s.min_order, zone_km: s.zone_km, card: cardEnabled(), card_test: testPayments(),
+      tariff: { ...s.delivery_tariff, cap_percent: 0, wait_free_min: 0, wait_per_min: 0, wait_max_min: 0 }, booking_hours: s.booking_hours, bot: botUsername(), firebase,
       bonus_percent: s.bonus_percent, bonus_max_percent: s.bonus_max_percent, speed_limit: s.speed_limit, version: APP_VERSION, rating: await rating(),
     }
   })
@@ -123,6 +126,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   customerRoutes(app)
   courierRoutes(app)
   restaurantRoutes(app)
+  await app.register(paymentRoutes)
   attachSockets(app)
   return app
 }

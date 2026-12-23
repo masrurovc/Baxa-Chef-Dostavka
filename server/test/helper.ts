@@ -50,7 +50,7 @@ export async function boot() {
   url.pathname = `/${name}`
   Object.assign(process.env, {
     DATABASE_URL: url.toString(), DATA_DIR: mkdtempSync(join(tmpdir(), "baxa-")), OWNER_LOGIN: "egasi", OWNER_PASSWORD: "parol12345",
-    TELEGRAM_BOT_TOKEN: "test", TELEGRAM_API_BASE: fake, TELEGRAM_GATEWAY_TOKEN: "test", TELEGRAM_GATEWAY_BASE: fake,
+    TELEGRAM_BOT_TOKEN: "test", TELEGRAM_API_BASE: fake, TELEGRAM_GATEWAY_TOKEN: "test", TELEGRAM_GATEWAY_BASE: fake, PAYMENT_PROVIDER: "sandbox", ALLOW_TEST_PAYMENTS: "yes",
   })
   const db = await import("../src/db.js")
   const { buildApp } = await import("../src/app.js")

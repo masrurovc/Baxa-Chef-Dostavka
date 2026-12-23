@@ -1,7 +1,7 @@
 import { many, one, type Db, type Row } from "./db.js"
 import { getSettings } from "./settings.js"
 
-/** Promokod va bonus. Chegirmani restoran o'z hisobidan beradi: kuryer restoranga chegirmadan keyingi summani to'laydi. */
+/** Promokod va bonus. Chegirmani restoran o'z hisobidan beradi: naqd buyurtmada kuryer restoranga chegirmadan keyingi summani to'laydi. */
 
 export interface PromoResult { promo: Row | null; discount: number; error: string | null }
 
@@ -15,7 +15,7 @@ export async function checkPromo(code: string, userId: string, itemsTotal: numbe
   const used = await one(
     `SELECT count(*) FILTER (WHERE promo_id = $1)::int AS total, count(*) FILTER (WHERE promo_id = $1 AND user_id = $2)::int AS mine,
        count(*) FILTER (WHERE user_id = $2)::int AS orders
-     FROM orders WHERE status NOT IN ('rejected','cancelled') AND (promo_id = $1 OR user_id = $2)`, [p.id, userId], db)
+     FROM orders WHERE status NOT IN ('rejected','cancelled','expired') AND (promo_id = $1 OR user_id = $2)`, [p.id, userId], db)
   if (p.usage_limit !== null && used!.total >= p.usage_limit) return fail("promo_used_up")
   if (used!.mine >= p.per_user_limit) return fail("promo_already_used")
   if (p.first_order && used!.orders > 0) return fail("promo_first_only")
@@ -45,7 +45,7 @@ export async function settleBonus(db: Db, orderId: string): Promise<void> {
     const earned = Math.floor(((o.items_total - o.discount - o.bonus_used) * s.bonus_percent) / 100)
     await record(db, o, "earned", earned)
     await db.query("UPDATE orders SET bonus_earned = $2 WHERE id = $1", [orderId, earned])
-  } else if (["rejected", "cancelled", "failed", "no_show"].includes(o.status)) await record(db, o, "returned", o.bonus_used)
+  } else if (["rejected", "cancelled", "expired", "failed", "no_show"].includes(o.status)) await record(db, o, "returned", o.bonus_used)
 }
 
 export const bonusHistory = (userId: string) =>

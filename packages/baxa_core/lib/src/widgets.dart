@@ -264,7 +264,7 @@ class Pair extends StatelessWidget {
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(flex: 5, child: Text(label, style: bold ? style : style.copyWith(color: color ?? Brand.muted))),
         const SizedBox(width: 12),
-        Expanded(flex: 4, child: Text(value, textAlign: TextAlign.end, style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
+        Expanded(flex: 4, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text(value, style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()])))),
       ]),
     );
   }

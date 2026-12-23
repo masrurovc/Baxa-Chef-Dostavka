@@ -3,7 +3,7 @@ import { ensureOwner } from "./auth.js"
 import { config } from "./config.js"
 import { migrate, pool } from "./db.js"
 import { seedMenu } from "./menu.js"
-import { sweep } from "./orders.js"
+import { sweep, sweepPayments } from "./orders.js"
 import { startBot, stopBot } from "./telegram.js"
 
 await migrate()
@@ -12,7 +12,10 @@ await seedMenu()
 const app = await buildApp()
 await app.listen({ port: config.port, host: config.host })
 await startBot()
-const timer = setInterval(() => void sweep().catch((e) => console.error("[sweep]", e)), 20_000)
+const timer = setInterval(() => {
+  void sweep().catch((e) => console.error("[sweep]", e))
+  void sweepPayments().catch((e) => console.error("[sweep-to'lov]", e))
+}, 20_000)
 console.log(`Baxa Chef server: ${config.host}:${config.port}`)
 
 const stop = async () => {

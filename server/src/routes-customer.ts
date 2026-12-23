@@ -3,6 +3,7 @@ import { z } from "zod"
 import { hash, pollTelegramLogin, requireRole, sendPhoneCode, startTelegramLogin, verifyPhoneCode } from "./auth.js"
 import * as bookings from "./bookings.js"
 import { addMessage, listMessages } from "./chat.js"
+import { config } from "./config.js"
 import { many, one, pool, type Row } from "./db.js"
 import { AppError, notFound } from "./errors.js"
 import { bonusHistory } from "./loyalty.js"
@@ -13,6 +14,8 @@ import { botUsername } from "./telegram.js"
 const userView = (u: Row) => ({
   id: u.id, name: u.name, phone: u.phone, phone_verified: u.phone_verified_at !== null, telegram_username: u.telegram_username, lang: u.lang, bonus: u.bonus_balance, since: u.created_at,
 })
+/** Bank qaytadigan manzil. PUBLIC_URL berilmasa, so'rov kelgan domen olinadi. */
+export const publicUrl = (req: FastifyRequest): string => config.publicUrl || `${req.protocol}://${req.host}`
 export const idParam = z.object({ id: z.uuid() })
 const text = (max: number) => z.string().trim().max(max)
 const orderItems = z.array(z.object({
@@ -24,6 +27,7 @@ const orderBody = z.object({
   client_key: z.uuid(), type: z.enum(["delivery", "pickup"]), items: orderItems, address: text(300).default(""), address_details: text(300).default(""),
   ...coords, comment: text(500).default(""), change_from: z.number().int().min(0).max(100_000_000).nullable().default(null),
   expected_items_total: z.number().int().nullable().default(null), expected_food_total: z.number().int().nullable().default(null), ...loyalty,
+  payment_method: z.enum(["cash", "card"]).default("cash"), expected_total: z.number().int().nullable().default(null),
 })
 
 export function customerRoutes(app: FastifyInstance): void {
@@ -64,7 +68,7 @@ export function customerRoutes(app: FastifyInstance): void {
   /** Hisobni o'chirish: shaxsiy ma'lumot tozalanadi, buyurtmalar hisobot uchun nomsiz qoladi. */
   app.delete("/me", async (req) => {
     const a = await requireRole(req, "customer")
-    const busy = await one("SELECT 1 FROM orders WHERE user_id = $1 AND status IN ('new','preparing','ready','on_way','arrived','disputed')", [a.id])
+    const busy = await one("SELECT 1 FROM orders WHERE user_id = $1 AND status IN ('awaiting_payment','new','preparing','ready','on_way','arrived','disputed')", [a.id])
     if (busy) throw new AppError("has_active_order", 409)
     const anonymous = -Number.parseInt(hash(a.id).slice(0, 12), 16)
     for (const sql of [
@@ -93,9 +97,10 @@ export function customerRoutes(app: FastifyInstance): void {
 
   app.post("/orders/quote", async (req) => {
     const a = await requireRole(req, "customer")
-    return orders.quote(a, z.object({ type: z.enum(["delivery", "pickup"]), items: orderItems, ...coords, ...loyalty }).parse(req.body))
+    return orders.publicQuote(a, z.object({ type: z.enum(["delivery", "pickup"]), items: orderItems, ...coords, ...loyalty }).parse(req.body))
   })
-  app.post("/orders", async (req) => orders.createOrder(await requireRole(req, "customer"), orderBody.parse(req.body)))
+  app.post("/orders", async (req) => orders.createOrder(await requireRole(req, "customer"), orderBody.parse(req.body), publicUrl(req)))
+  app.post("/orders/:id/pay", async (req) => orders.refreshPayment(await requireRole(req, "customer"), idParam.parse(req.params).id, publicUrl(req), z.object({ open: z.boolean().default(true) }).parse(req.body ?? {}).open))
   app.get("/orders", async (req) => {
     const a = await requireRole(req, "customer")
     return (await orders.queryOrders("o.user_id = $1", [a.id], "ORDER BY o.created_at DESC LIMIT 50")).map(orders.customerView)

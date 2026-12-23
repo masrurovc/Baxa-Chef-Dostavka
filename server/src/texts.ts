@@ -9,6 +9,7 @@ export const texts = {
   order_ready_pickup: { uz: "Buyurtma №{n} tayyor, olib ketishingiz mumkin", ru: "Заказ №{n} готов, можно забирать", en: "Order #{n} is ready for pickup" },
   order_on_way: { uz: "№{n}: kuryer yo'lga chiqdi", ru: "№{n}: курьер в пути", en: "#{n}: courier is on the way" },
   order_arrived: { uz: "№{n}: kuryer yetib keldi. To'lov: {sum} so'm", ru: "№{n}: курьер прибыл. К оплате: {sum} сум", en: "#{n}: courier has arrived. To pay: {sum} UZS" },
+  order_arrived_paid: { uz: "№{n}: kuryer yetib keldi. Buyurtma karta bilan to'langan", ru: "№{n}: курьер прибыл. Заказ оплачен картой", en: "#{n}: courier has arrived. Already paid by card" },
   order_completed: { uz: "№{n}: yoqimli ishtaha!", ru: "№{n}: приятного аппетита!", en: "#{n}: enjoy your meal!" },
   order_rejected: { uz: "Buyurtma №{n} qabul qilinmadi. {reason}", ru: "Заказ №{n} не принят. {reason}", en: "Order #{n} was declined. {reason}" },
   order_cancelled: { uz: "Buyurtma №{n} bekor qilindi. {reason}", ru: "Заказ №{n} отменён. {reason}", en: "Order #{n} was cancelled. {reason}" },
@@ -28,7 +29,7 @@ export const texts = {
   courier_removed: { uz: "№{n} sizdan olindi", ru: "№{n} снят с вас", en: "#{n} was taken off you" },
   courier_dispute: { uz: "№{n} nizosi hal qilindi. Qaytariladi: {sum} so'm", ru: "Спор по №{n} решён. К возврату: {sum} сум", en: "Dispute on #{n} resolved. Refund: {sum} UZS" },
   // Telegram bot
-  bot_linked: { uz: "✅ Ro'yxatdan o'tish muvaffaqiyatli! Endi siz ilovaga qaytishingiz mumkin.", ru: "✅ Регистрация прошла успешно! Теперь вы можете вернуться в приложение.", en: "✅ You are signed in! You can now return to the app." },
+  bot_linked: { uz: "Ro'yxatdan o'tish muvaffaqiyatli! Endi siz ilovaga qaytishingiz mumkin.", ru: "Регистрация прошла успешно! Теперь вы можете вернуться в приложение.", en: "You are signed in! You can now return to the app." },
   bot_not_me: { uz: "Bu men emasman", ru: "Это не я", en: "This wasn't me" },
   bot_revoked: { uz: "Kirish bekor qilindi. O'sha qurilma hisobingizdan chiqarildi.", ru: "Вход отменён. Это устройство вышло из вашего аккаунта.", en: "Sign-in cancelled. That device has been signed out." },
   bot_expired: { uz: "Bu havola eskirgan. Ilovaga qaytib, kirish tugmasini qayta bosing.", ru: "Ссылка устарела. Вернитесь в приложение и нажмите кнопку входа ещё раз.", en: "This link has expired. Go back to the app and tap sign in again." },

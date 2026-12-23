@@ -18,6 +18,10 @@ export const config = {
   tileUrl: env("TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
   googleServicesFile: env("GOOGLE_SERVICES_FILE"),
   firebaseAccountFile: env("FIREBASE_ACCOUNT_FILE"),
+  /** Bank "sandbox" bo'lsa, faqat ALLOW_TEST_PAYMENTS=yes bilan ishlaydi: aks holda har kim bepul "to'lab" qo'yardi */
+  paymentProvider: env("PAYMENT_PROVIDER"),
+  allowTestPayments: env("ALLOW_TEST_PAYMENTS") === "yes",
+  publicUrl: env("PUBLIC_URL"),
   timezone: "Asia/Tashkent",
 }
 

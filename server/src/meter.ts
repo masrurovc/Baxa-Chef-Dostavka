@@ -25,7 +25,7 @@ export function haversine(aLat: number, aLng: number, bLat: number, bLng: number
 
 const roundTo = (value: number, step: number) => Math.round(value / step) * step
 
-export function distanceFare(t: Tariff, meters: number): number {
+export function distanceFare(t: Pick<Tariff, "base_fare" | "base_km" | "per_km" | "round_to">, meters: number): number {
   const paidKm = Math.max(0, meters / 1000 - t.base_km)
   return roundTo(t.base_fare + paidKm * t.per_km, t.round_to)
 }
@@ -38,15 +38,19 @@ export function waitingFare(t: Tariff, seconds: number): { minutes: number; fare
   return { minutes: paid, fare: paid * t.wait_per_min }
 }
 
+/** Jurnalga yoziladigan hukm: ok yoki rad etish sababi. */
+export type Verdict = "ok" | "mocked" | "inaccurate" | "old" | "jump"
+export const addPoint = (s: TripState, p: Point): boolean => judgePoint(s, p) === "ok"
+
 /** Nuqtani qabul qiladi yoki rad etadi. GPS titrashi, sakrashi va soxta joylashuv hisobga olinmaydi. */
-export function addPoint(s: TripState, p: Point): boolean {
+export function judgePoint(s: TripState, p: Point): Verdict {
   if (p.mocked) {
     s.mocked++
-    return false
+    return "mocked"
   }
   if (p.accuracy > MAX_ACCURACY_M || p.at.getTime() <= s.anchor_at.getTime()) {
     s.rejected++
-    return false
+    return p.accuracy > MAX_ACCURACY_M ? "inaccurate" : "old"
   }
   const d = haversine(s.anchor_lat, s.anchor_lng, p.lat, p.lng)
   const seconds = (p.at.getTime() - s.anchor_at.getTime()) / 1000
@@ -64,7 +68,7 @@ export function addPoint(s: TripState, p: Point): boolean {
       s.reject_streak = 0
       move()
     }
-    return false
+    return "jump"
   } else if (d >= Math.max(12, p.accuracy * 0.6)) {
     s.distance_m += d
     move()
@@ -81,11 +85,11 @@ export function addPoint(s: TripState, p: Point): boolean {
   s.last_at = p.at
   s.last_lat = p.lat
   s.last_lng = p.lng
-  return true
+  return "ok"
 }
 
 export interface MeterView {
-  distance_m: number; distance_fare: number; waiting_min: number; waiting_fare: number
+  distance_m: number; distance_fare: number; waiting_min: number; waiting_fare: number; bonus: number
   fee: number; max_fee: number; capped: boolean; estimated: boolean
   wait_started_at: Date | null; lat: number | null; lng: number | null
   speed_kmh: number; max_speed_kmh: number; overspeed: number; last_at: Date | null; eta_s: number | null; remaining_m: number | null; started_at: Date
@@ -95,7 +99,8 @@ export interface MeterView {
 export function meterView(order: Row, trip: Row, now = new Date()): MeterView {
   const t = order.tariff as Tariff
   const estimated = trip.arrived_at != null && trip.points < 2
-  const raw = estimated ? order.est_fee : distanceFare(t, trip.distance_m)
+  const bonus = order.courier_bonus ?? 0
+  const raw = estimated ? order.est_fee - bonus : distanceFare(t, trip.distance_m)
   const distance_fare = Math.min(raw, order.max_fee)
   const end = order.finished_at ?? now
   const wait = trip.wait_started_at ? (end.getTime() - trip.wait_started_at.getTime()) / 1000 : 0
@@ -105,7 +110,8 @@ export function meterView(order: Row, trip: Row, now = new Date()): MeterView {
     distance_fare,
     waiting_min: waiting.minutes,
     waiting_fare: waiting.fare,
-    fee: distance_fare + waiting.fare,
+    bonus,
+    fee: distance_fare + waiting.fare + bonus,
     max_fee: order.max_fee,
     capped: raw > order.max_fee,
     estimated,

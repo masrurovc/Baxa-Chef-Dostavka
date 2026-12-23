@@ -4,6 +4,7 @@ import { requireRole, staffLogin } from "./auth.js"
 import { one, pool, type Row } from "./db.js"
 import { AppError, notFound } from "./errors.js"
 import { emit } from "./hub.js"
+import { balanceOf, ledgerOf } from "./ledger.js"
 import { findRoute } from "./navigation.js"
 import * as orders from "./orders.js"
 import { courierStats } from "./report.js"
@@ -43,7 +44,7 @@ export function courierRoutes(app: FastifyInstance): void {
   app.get("/courier/state", async (req) => {
     const a = await requireRole(req, "courier")
     const [active] = await orders.queryOrders("o.courier_id = $1 AND o.status = ANY($2)", [a.id, orders.ACTIVE])
-    return { me: staffView(a.row), active: active ? orders.courierView(active) : null, offers: active ? [] : await orders.listOffers(a) }
+    return { me: staffView(a.row), balance: await balanceOf(a.id), active: active ? orders.courierView(active) : null, offers: active ? [] : await orders.listOffers(a) }
   })
   app.get("/courier/history", async (req) => {
     const a = await requireRole(req, "courier")
@@ -53,7 +54,7 @@ export function courierRoutes(app: FastifyInstance): void {
         coalesce(sum(delivery_fee) FILTER (WHERE d >= date_trunc('week', n)), 0)::int AS week, count(*) FILTER (WHERE d >= date_trunc('week', n))::int AS week_count,
         coalesce(sum(delivery_fee) FILTER (WHERE d >= date_trunc('month', n)), 0)::int AS month, count(*) FILTER (WHERE d >= date_trunc('month', n))::int AS month_count
       FROM (SELECT delivery_fee, finished_at AT TIME ZONE 'Asia/Tashkent' AS d, now() AT TIME ZONE 'Asia/Tashkent' AS n FROM orders WHERE courier_id = $1 AND status = 'completed') x`, [a.id])
-    return { sums, ...(await courierStats(a.id)), orders: list.map(orders.courierView) }
+    return { sums, balance: await balanceOf(a.id), ledger: await ledgerOf(a.id, 60), ...(await courierStats(a.id)), orders: list.map(orders.courierView) }
   })
   app.get("/courier/orders/:id", async (req) => {
     const a = await requireRole(req, "courier")

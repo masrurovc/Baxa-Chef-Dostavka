@@ -19,10 +19,10 @@ export async function addMessage(user: Row, body: string, source: "app" | "bot" 
   const message = view(row!)
   emit([`user:${user.id}`, "role:operator", "role:owner"], "message", { ...message, user_name: user.name })
   if (source === "restaurant") {
-    void sendBotMessage(Number(user.telegram_id), `👨‍🍳 Baxa Chef:\n${body}`)
+    void sendBotMessage(Number(user.telegram_id), `Baxa Chef:\n${body}`)
     push({ user: user.id }, "new_message", {}, { type: "message" })
   } else {
-    if (source === "app") void sendBotMessage(Number(user.telegram_id), `💬 ${text("bot_from_app", user.lang)}:\n${body}`)
+    if (source === "app") void sendBotMessage(Number(user.telegram_id), `${text("bot_from_app", user.lang)}:\n${body}`)
     push({ roles: ["operator", "owner"] }, "staff_new_message", { name: user.name, text: body.slice(0, 120) }, { type: "message", user_id: user.id })
   }
   return message

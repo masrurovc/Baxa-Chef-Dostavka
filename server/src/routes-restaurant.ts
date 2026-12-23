@@ -3,10 +3,13 @@ import { z } from "zod"
 import { endStaffSessions, hashPassword, requireRole } from "./auth.js"
 import * as bookings from "./bookings.js"
 import { addMessage, listChats, listMessages } from "./chat.js"
-import { many, one, pool } from "./db.js"
+import { many, one, pool, tx } from "./db.js"
 import { AppError, notFound } from "./errors.js"
+import { emit } from "./hub.js"
+import { finance, ledgerOf, manualEntry } from "./ledger.js"
 import { getMenu, saveItem } from "./menu.js"
 import * as orders from "./orders.js"
+import { markRefunded, requestRefund, runRefunds } from "./payments.js"
 import { report } from "./report.js"
 import { listReviews } from "./reviews.js"
 import { staffView } from "./routes-courier.js"
@@ -35,7 +38,7 @@ export function restaurantRoutes(app: FastifyInstance): void {
   app.get("/desk/history", async (req) => {
     await desk(req)
     const q = z.object({ day }).parse(req.query)
-    return Promise.all((await orders.queryOrders("(o.created_at AT TIME ZONE 'Asia/Tashkent')::date = $1::date", [q.day], "ORDER BY o.created_at DESC LIMIT 500")).map(orders.deskView))
+    return Promise.all((await orders.queryOrders("(o.created_at AT TIME ZONE 'Asia/Tashkent')::date = $1::date AND o.status NOT IN ('awaiting_payment','expired')", [q.day], "ORDER BY o.created_at DESC LIMIT 500")).map(orders.deskView))
   })
   app.get("/desk/orders/:id", async (req) => {
     await desk(req)
@@ -54,8 +57,43 @@ export function restaurantRoutes(app: FastifyInstance): void {
   app.post("/desk/orders/:id/pickup", async (req) => orders.finishPickup(await desk(req), idParam.parse(req.params).id, z.object({ came: z.boolean() }).parse(req.body).came))
   app.post("/desk/orders/:id/assign", async (req) => orders.assign(await desk(req), idParam.parse(req.params).id, z.object({ courier_id: z.uuid().nullable() }).parse(req.body).courier_id))
   app.post("/desk/orders/:id/resolve", async (req) => {
-    const b = z.object({ decision: z.enum(["refund", "no_refund", "delivered"]), refund_amount: price.default(0), note: z.string().trim().max(500).default("") }).parse(req.body)
+    const b = z.object({ decision: z.enum(["refund", "no_refund", "delivered"]), refund_amount: price.default(0), customer_refund: price.default(0), note: z.string().trim().max(500).default("") }).parse(req.body)
     return orders.resolveDispute(await requireRole(req, "owner"), idParam.parse(req.params).id, b)
+  })
+
+  // ---------- Pul: taksometr jurnali, kuryerlar balansi, qaytarish ----------
+  app.get("/desk/orders/:id/taximeter", async (req) => {
+    await desk(req)
+    return orders.taximeterLog(await orders.loadOrder(idParam.parse(req.params).id))
+  })
+  app.get("/desk/finance", async (req) => {
+    await requireRole(req, "owner")
+    const q = z.object({ from: day, to: day }).parse(req.query)
+    return finance(q.from, q.to)
+  })
+  app.get("/desk/couriers/:id/ledger", async (req) => {
+    await requireRole(req, "owner")
+    return ledgerOf(idParam.parse(req.params).id)
+  })
+  app.post("/desk/couriers/:id/ledger", async (req) => {
+    const a = await requireRole(req, "owner")
+    const b = z.object({ kind: z.enum(["payout", "deposit", "bonus", "fine"]), amount: price.min(1), note: z.string().trim().max(300).default(""), client_key: z.uuid() }).parse(req.body)
+    const r = await manualEntry(a.id, idParam.parse(req.params).id, b)
+    emit(`staff:${idParam.parse(req.params).id}`, "balance", r)
+    return r
+  })
+  app.post("/desk/orders/:id/refund", async (req) => {
+    const a = await requireRole(req, "owner")
+    const b = z.object({ amount: price.min(1), client_key: z.uuid() }).parse(req.body)
+    const { id } = idParam.parse(req.params)
+    await tx((db) => requestRefund(db, id, "owner", b.amount, a.id, b.client_key))
+    await runRefunds()
+    return orders.deskView(await orders.loadOrder(id))
+  })
+  app.post("/desk/refunds/:id/done", async (req) => {
+    const a = await requireRole(req, "owner")
+    await markRefunded(idParam.parse(req.params).id, a.id)
+    return { ok: true }
   })
 
   // ---------- Menyu ----------
@@ -127,7 +165,7 @@ export function restaurantRoutes(app: FastifyInstance): void {
     if (!row) throw notFound()
     return { ok: true }
   })
-  const PROMOS = `SELECT p.*, (SELECT count(*)::int FROM orders o WHERE o.promo_id = p.id AND o.status NOT IN ('rejected','cancelled')) AS used,
+  const PROMOS = `SELECT p.*, (SELECT count(*)::int FROM orders o WHERE o.promo_id = p.id AND o.status NOT IN ('rejected','cancelled','expired')) AS used,
     (SELECT coalesce(sum(o.discount), 0)::int FROM orders o WHERE o.promo_id = p.id AND o.status = 'completed') AS given FROM promos p`
   app.get("/desk/promos", async (req) => {
     await requireRole(req, "owner")
@@ -318,7 +356,9 @@ export function restaurantRoutes(app: FastifyInstance): void {
   })
   app.put("/desk/settings", async (req) => {
     await requireRole(req, "owner")
-    return saveSettings(settingsSchema.parse(req.body))
+    // Eski ilova yangi maydonlarni bilmaydi: ular o'chib ketmasin
+    const now = await getSettings(), b = req.body as { tariff?: object }
+    return saveSettings(settingsSchema.parse({ ...now, ...b, tariff: { ...now.tariff, ...b.tariff } }))
   })
   app.put("/desk/paused", async (req) => {
     await desk(req)

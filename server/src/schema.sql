@@ -347,3 +347,74 @@ CREATE TABLE IF NOT EXISTS bonus_log (
   UNIQUE (order_id, reason)
 );
 CREATE INDEX IF NOT EXISTS bonus_log_user ON bonus_log(user_id, id DESC);
+
+
+-- ===== 1.1.0: pul hisobi. Mijoz narxi va kuryer haqi alohida, karta to'lovi, kuryer balansi =====
+-- orders.delivery_fee = kuryerning taksometr bo'yicha haqi, orders.customer_fee = mijoz to'laydigan qat'iy narx.
+-- Yangi holatlar: awaiting_payment (karta to'lovi kutilmoqda), expired (to'lanmagan)
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_fee int;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_tariff jsonb;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_bonus int NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_bonuses jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method text NOT NULL DEFAULT 'cash';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS settled_at timestamptz;
+-- Eski buyurtmalarda mijoz taksometr narxini to'lagan: farq nol
+UPDATE orders SET customer_fee = CASE WHEN type = 'pickup' THEN 0 ELSE coalesce(delivery_fee, est_fee) END WHERE customer_fee IS NULL;
+
+-- Taksometr jurnali: qabul qilingan va rad etilgan har bir nuqta
+ALTER TABLE trip_points ADD COLUMN IF NOT EXISTS distance_m real;
+ALTER TABLE trip_points ADD COLUMN IF NOT EXISTS speed_kmh real;
+ALTER TABLE trip_points ADD COLUMN IF NOT EXISTS accuracy real;
+ALTER TABLE trip_points ADD COLUMN IF NOT EXISTS verdict text NOT NULL DEFAULT 'ok';
+
+CREATE TABLE IF NOT EXISTS payments (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id    uuid NOT NULL REFERENCES orders(id),
+  provider    text NOT NULL,
+  amount      int NOT NULL CHECK (amount > 0),
+  status      text NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid','failed','mismatch')),
+  external_id text,
+  url         text,
+  error       text NOT NULL DEFAULT '',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  paid_at     timestamptz,
+  UNIQUE (provider, external_id)
+);
+-- Bitta buyurtmada bir vaqtda faqat bitta ochiq yoki to'langan to'lov
+CREATE UNIQUE INDEX IF NOT EXISTS payments_one_per_order ON payments(order_id) WHERE status IN ('created','paid');
+CREATE TABLE IF NOT EXISTS refunds (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  payment_id uuid NOT NULL REFERENCES payments(id),
+  amount     int NOT NULL CHECK (amount > 0),
+  reason     text NOT NULL,
+  status     text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done')),
+  manual     boolean NOT NULL DEFAULT false,
+  attempts   int NOT NULL DEFAULT 0,
+  claimed_at timestamptz,
+  error      text NOT NULL DEFAULT '',
+  actor_id   uuid REFERENCES staff(id),
+  client_key uuid UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  done_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS refunds_payment ON refunds(payment_id);
+
+-- Kuryer hisob daftari. Musbat qoldiq: restoran kuryerga qarz. Manfiy: kuryer restoranga qarz.
+-- earning: ish haqi, cash_fee: mijozdan naqd olingan yetkazish puli, dispute: nizo bo'yicha qaytarilgan,
+-- payout: kuryerga to'landi, deposit: kuryer topshirdi, bonus / fine: egasi qo'shgan yoki ushlagan
+CREATE TABLE IF NOT EXISTS courier_ledger (
+  id         bigserial PRIMARY KEY,
+  courier_id uuid NOT NULL REFERENCES staff(id),
+  order_id   uuid REFERENCES orders(id),
+  kind       text NOT NULL CHECK (kind IN ('earning','cash_fee','dispute','payout','deposit','bonus','fine')),
+  amount     int NOT NULL CHECK (amount <> 0),
+  note       text NOT NULL DEFAULT '',
+  actor_id   uuid REFERENCES staff(id),
+  client_key uuid UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (order_id, kind)
+);
+CREATE INDEX IF NOT EXISTS courier_ledger_courier ON courier_ledger(courier_id, id DESC);
+-- Daftarga faqat qo'shiladi: xato yozuv teskari yozuv bilan tuzatiladi
+CREATE OR REPLACE FUNCTION ledger_locked() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'courier_ledger faqat qo''shiladi'; END $$;
+CREATE OR REPLACE TRIGGER courier_ledger_locked BEFORE UPDATE OR DELETE ON courier_ledger FOR EACH ROW EXECUTE FUNCTION ledger_locked();

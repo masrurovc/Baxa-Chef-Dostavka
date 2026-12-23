@@ -1,7 +1,7 @@
 import { many, one } from "./db.js"
 
 const LOCAL = "(o.created_at AT TIME ZONE 'Asia/Tashkent')"
-const RANGE = `${LOCAL}::date BETWEEN $1::date AND $2::date`
+const RANGE = `${LOCAL}::date BETWEEN $1::date AND $2::date AND o.status NOT IN ('awaiting_payment','expired')`
 const NET = "(o.items_total - o.discount - o.bonus_used)"
 const DONE = "o.status = 'completed'"
 
@@ -13,6 +13,11 @@ const totalsSql = `
     coalesce(sum(o.bonus_used) FILTER (WHERE ${DONE}), 0)::float8 AS bonus_used,
     coalesce(sum(o.bonus_earned) FILTER (WHERE ${DONE}), 0)::float8 AS bonus_earned,
     coalesce(sum(o.delivery_fee) FILTER (WHERE ${DONE}), 0)::float8 AS delivery_fees,
+    coalesce(sum(o.customer_fee) FILTER (WHERE ${DONE}), 0)::float8 AS customer_fees,
+    coalesce(sum(greatest(o.customer_fee - o.delivery_fee, 0)) FILTER (WHERE ${DONE} AND o.type = 'delivery'), 0)::float8 AS delivery_income,
+    coalesce(sum(greatest(o.delivery_fee - o.customer_fee, 0)) FILTER (WHERE ${DONE} AND o.type = 'delivery'), 0)::float8 AS subsidy,
+    count(*) FILTER (WHERE ${DONE} AND o.payment_method = 'card')::int AS card_orders,
+    coalesce(sum(${NET} + o.customer_fee) FILTER (WHERE ${DONE} AND o.payment_method = 'card'), 0)::float8 AS card_sum,
     coalesce(round(avg(${NET}) FILTER (WHERE ${DONE})), 0)::float8 AS average,
     count(*) FILTER (WHERE ${DONE} AND o.type = 'pickup')::int AS pickups,
     count(*) FILTER (WHERE o.status IN ('rejected','cancelled'))::int AS cancelled,
