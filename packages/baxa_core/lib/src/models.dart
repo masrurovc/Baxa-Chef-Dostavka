@@ -1,3 +1,5 @@
+import 'package:latlong2/latlong.dart';
+
 import 'api.dart';
 import 'i18n.dart';
 
@@ -16,6 +18,9 @@ extension type Tariff(Json j) {
   int get waitMaxMin => j['wait_max_min'] as int;
 }
 
+/// Shu APK versiyasi. Server yangisini aytsa, ilovada yangilash taklifi chiqadi.
+const appVersion = '1.1.0';
+
 extension type RestaurantConfig(Json j) {
   String get name => j['name'] as String;
   String get phone => j['phone'] as String;
@@ -26,6 +31,12 @@ extension type RestaurantConfig(Json j) {
   bool get paused => j['paused'] as bool;
   int get minOrder => j['min_order'] as int;
   List<Json> get hours => _list(j['hours']);
+  int get bonusPercent => j['bonus_percent'] as int? ?? 0;
+  int get bonusMaxPercent => j['bonus_max_percent'] as int? ?? 0;
+  int get speedLimit => j['speed_limit'] as int? ?? 70;
+  double? get rating => _double((j['rating'] as Json?)?['value']);
+  int get ratingCount => (j['rating'] as Json?)?['count'] as int? ?? 0;
+  String get version => j['version'] as String? ?? appVersion;
   Tariff get tariff => Tariff(j['tariff'] as Json);
   String get bot => j['bot'] as String;
   Json get firebase => j['firebase'] as Json? ?? const {};
@@ -53,6 +64,11 @@ extension type MenuItem(Json j) {
   bool get available => j['available'] as bool;
   List<Choice> get variants => _list(j['variants']).map(Choice.new).toList();
   List<Choice> get addons => _list(j['addons']).map(Choice.new).toList();
+  double? get rating => _double(j['rating']);
+  int get ratingCount => j['rating_count'] as int? ?? 0;
+  int get sold => j['sold'] as int? ?? 0;
+  List<String> get tags => (j['tags'] as List? ?? const []).cast<String>();
+  bool get simple => variants.length == 1 && addons.isEmpty;
   int get minPrice => variants.map((v) => v.price).reduce((a, b) => a < b ? a : b);
 }
 
@@ -60,6 +76,10 @@ extension type OrderLine(Json j) {
   String get name => localized(j['name']);
   String get variant => localized(j['variant']);
   List<String> get addons => _list(j['addons']).map((a) => localized(a['name'])).toList();
+  int? get itemId => j['item_id'] as int?;
+  int? get variantId => j['variant_id'] as int?;
+  List<int> get addonIds => _list(j['addons']).map((a) => a['id'] as int).toList();
+  Json get variantNames => j['variant'] as Json;
   int get unitPrice => j['unit_price'] as int;
   int get qty => j['qty'] as int;
   String get comment => j['comment'] as String;
@@ -78,6 +98,17 @@ extension type Meter(Json j) {
   DateTime? get waitStartedAt => _date(j['wait_started_at']);
   double? get lat => _double(j['lat']);
   double? get lng => _double(j['lng']);
+  int get maxSpeed => (j['max_speed_kmh'] as num? ?? 0).round();
+  int get overspeed => j['overspeed'] as int? ?? 0;
+  int? get etaS => j['eta_s'] as int?;
+  int? get remainingM => j['remaining_m'] as int?;
+  DateTime? get startedAt => _date(j['started_at']);
+
+  /// Oxirgi signal eskirgan bo'lsa, eski tezlik ko'rsatilmaydi.
+  int get speed {
+    final at = _date(j['last_at']);
+    return at == null || DateTime.now().difference(at).inSeconds > 20 ? 0 : (j['speed_kmh'] as num? ?? 0).round();
+  }
 
   /// Kutish haqini server so'rovlari orasida jonli ko'rsatish uchun. Yakuniy summani baribir server hisoblaydi.
   Meter ticking(Tariff t) {
@@ -100,6 +131,14 @@ extension type Order(Json j) {
   String get courierState => j['courier_state'] as String? ?? 'none';
   List<OrderLine> get items => _list(j['items']).map(OrderLine.new).toList();
   int get itemsTotal => j['items_total'] as int;
+  /// Chegirma va bonusdan keyingi taom puli.
+  int get foodTotal => j['food_total'] as int? ?? itemsTotal;
+  int get discount => j['discount'] as int? ?? 0;
+  String? get promoCode => j['promo_code'] as String?;
+  int get bonusUsed => j['bonus_used'] as int? ?? 0;
+  int get bonusEarned => j['bonus_earned'] as int? ?? 0;
+  Json? get review => j['review'] as Json?;
+  DateTime? get handoverAt => _date(j['handover_at']);
   int get fee => j['fee'] as int;
   int get total => j['total'] as int;
   int get estFee => j['est_fee'] as int;
@@ -168,4 +207,35 @@ extension type ChatMessage(Json j) {
   String get source => j['source'] as String;
   String get text => j['text'] as String;
   DateTime get at => _date(j['created_at'])!;
+}
+
+class RouteStep {
+  RouteStep(Json j)
+      : type = j['type'] as String, modifier = j['modifier'] as String, name = j['name'] as String, distance = j['distance_m'] as int,
+        exit = j['exit'] as int, lat = _double(j['lat'])!, lng = _double(j['lng'])!;
+  final String type;
+  final String modifier;
+  final String name;
+  final int distance;
+  final int exit;
+  final double lat;
+  final double lng;
+}
+
+class RouteData {
+  RouteData(Json j)
+      : approx = j['approx'] as bool, distance = j['distance_m'] as int, duration = j['duration_s'] as int,
+        points = (j['points'] as List).map((p) => ((p as List)[0] as num).toDouble().at((p[1] as num).toDouble())).toList(),
+        steps = _list(j['steps']).map(RouteStep.new).toList();
+
+  /// Yo'l xaritasi bo'lmasa, faqat to'g'ri chiziq keladi.
+  final bool approx;
+  final int distance;
+  final int duration;
+  final List<LatLng> points;
+  final List<RouteStep> steps;
+}
+
+extension on double {
+  LatLng at(double lng) => LatLng(this, lng);
 }

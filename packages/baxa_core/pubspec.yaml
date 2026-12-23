@@ -30,6 +30,9 @@ flutter:
     - assets/logo.webp
     - assets/alarm.wav
   fonts:
+    - family: Yeseva
+      fonts:
+        - asset: assets/fonts/YesevaOne.ttf
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Regular.ttf

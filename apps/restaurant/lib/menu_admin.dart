@@ -55,7 +55,7 @@ class MenuAdminPage extends StatelessWidget {
                                   await reload();
                                 },
                           child: Row(children: [
-                            FoodImage(i.image, width: 56, height: 56),
+                            FoodImage(i.image, width: 56, height: 56, seed: i.id),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -171,6 +171,7 @@ class _ItemEditorState extends State<ItemEditor> {
   late final _sort = TextEditingController(text: '${widget.item?.j['sort'] ?? widget.nextSort}');
   late int _category = widget.categoryId;
   late String? _image = widget.item?.image;
+  late final _tags = {...?widget.item?.tags};
   late final List<_PriceRow> _variants = widget.item == null ? [_PriceRow()] : [for (final v in widget.item!.j['variants'] as List) _PriceRow(v as Json)];
   late final List<_PriceRow> _addons = [for (final v in (widget.item?.j['addons'] as List? ?? const [])) _PriceRow(v as Json)];
 
@@ -186,7 +187,7 @@ class _ItemEditorState extends State<ItemEditor> {
     if (_variants.any((v) => v.value == null) || _addons.any((v) => v.value == null || v.names['uz']!.text.trim().isEmpty)) return showMessage(tr('fill_prices'));
     if (_variants.length > 1 && _variants.any((v) => v.names['uz']!.text.trim().isEmpty)) return showMessage(tr('fill_variant_names'));
     final body = {
-      'category_id': _category, 'name': NamesField.read(_names), 'description': NamesField.read(_about), 'image': _image, 'available': widget.item?.available ?? true, 'sort': int.tryParse(_sort.text) ?? 0,
+      'category_id': _category, 'name': NamesField.read(_names), 'description': NamesField.read(_about), 'image': _image, 'available': widget.item?.available ?? true, 'sort': int.tryParse(_sort.text) ?? 0, 'tags': _tags.toList(),
       'variants': [for (final v in _variants) v.toJson()], 'addons': [for (final v in _addons) v.toJson()],
     };
     widget.item == null ? await api.post('/desk/items', body) : await api.put('/desk/items/${widget.item!.id}', body);
@@ -230,7 +231,7 @@ class _ItemEditorState extends State<ItemEditor> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
             child: ListView(padding: const EdgeInsets.all(16), children: [
-              FoodImage(_image, width: double.infinity, height: 200, radius: 16),
+              FoodImage(_image, width: double.infinity, height: 200, radius: 24, seed: widget.item?.id ?? 0),
               const SizedBox(height: 10),
               BusyButton(label: tr(_image == null ? 'add_photo' : 'change_photo'), icon: Icons.photo_camera_rounded, outlined: true, onPressed: _pick),
               const SizedBox(height: 18),
@@ -243,6 +244,8 @@ class _ItemEditorState extends State<ItemEditor> {
               NamesField(tr('table_name'), _names),
               NamesField(tr('description'), _about, lines: 3),
               TextField(controller: _sort, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('sort'), isDense: true)),
+              const SizedBox(height: 14),
+              Wrap(spacing: 8, children: [for (final t in ['hit', 'new', 'spicy', 'chef']) FilterChip(label: Text(tr('tag_$t')), selected: _tags.contains(t), checkmarkColor: Colors.white, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: _tags.contains(t) ? Colors.white : Brand.ink), onSelected: (v) => setState(() => v ? _tags.add(t) : _tags.remove(t)))]),
               SectionTitle(tr('variants')),
               Text(tr('variants_help'), style: const TextStyle(color: Brand.muted, height: 1.35)),
               const SizedBox(height: 10),

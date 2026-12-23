@@ -7,6 +7,8 @@ import { many, one, pool } from "./db.js"
 import { AppError, notFound } from "./errors.js"
 import { getMenu, saveItem } from "./menu.js"
 import * as orders from "./orders.js"
+import { report } from "./report.js"
+import { listReviews } from "./reviews.js"
 import { staffView } from "./routes-courier.js"
 import { idParam } from "./routes-customer.js"
 import { getSettings, saveSettings, settingsSchema } from "./settings.js"
@@ -92,7 +94,7 @@ export function restaurantRoutes(app: FastifyInstance): void {
   })
   const item = z.object({
     category_id: z.number().int(), name: required, description: longNames, image: z.string().regex(/^\/uploads\/[\w-]+\.webp$/).nullable().default(null),
-    available: z.boolean().default(true), sort: z.number().int().default(0),
+    available: z.boolean().default(true), sort: z.number().int().default(0), tags: z.array(z.enum(["new", "hit", "spicy", "chef"])).max(4).default([]),
     variants: z.array(z.object({ id: z.number().int().optional(), name: names, price })).min(1).max(20),
     addons: z.array(z.object({ id: z.number().int().optional(), name: required, price })).max(30).default([]),
   })
@@ -107,6 +109,75 @@ export function restaurantRoutes(app: FastifyInstance): void {
   app.delete("/desk/items/:id", async (req) => {
     await requireRole(req, "owner")
     await pool.query("UPDATE menu_items SET deleted = true, available = false WHERE id = $1", [intParam.parse(req.params).id])
+    return { ok: true }
+  })
+
+  // ---------- Aksiya, promokod va sharhlar ----------
+  app.get("/desk/orders/:id/route", async (req) => {
+    await desk(req)
+    return orders.orderRoute(await orders.loadOrder(idParam.parse(req.params).id))
+  })
+  app.get("/desk/reviews", async (req) => {
+    await desk(req)
+    return listReviews()
+  })
+  app.post("/desk/reviews/:id/reply", async (req) => {
+    await desk(req)
+    const row = await one("UPDATE reviews SET reply = $2 WHERE order_id = $1 RETURNING order_id", [idParam.parse(req.params).id, z.object({ reply: z.string().trim().max(1000) }).parse(req.body).reply])
+    if (!row) throw notFound()
+    return { ok: true }
+  })
+  const PROMOS = `SELECT p.*, (SELECT count(*)::int FROM orders o WHERE o.promo_id = p.id AND o.status NOT IN ('rejected','cancelled')) AS used,
+    (SELECT coalesce(sum(o.discount), 0)::int FROM orders o WHERE o.promo_id = p.id AND o.status = 'completed') AS given FROM promos p`
+  app.get("/desk/promos", async (req) => {
+    await requireRole(req, "owner")
+    return many(`${PROMOS} ORDER BY p.active DESC, p.id DESC`)
+  })
+  const promo = z.object({
+    code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,30}$/), kind: z.enum(["percent", "fixed"]), value: z.number().int().min(1).max(100_000_000),
+    max_discount: z.number().int().min(1).nullable().default(null), min_order: price.default(0), ends_at: z.coerce.date().nullable().default(null),
+    usage_limit: z.number().int().min(1).nullable().default(null), per_user_limit: z.number().int().min(1).max(1000).default(1), first_order: z.boolean().default(false), active: z.boolean().default(true),
+  }).refine((p) => p.kind === "fixed" || p.value <= 100, { path: ["value"] })
+  const savePromo = async (id: number | null, body: unknown) => {
+    const b = promo.parse(body)
+    const v = [b.code, b.kind, b.value, b.max_discount, b.min_order, b.ends_at, b.usage_limit, b.per_user_limit, b.first_order, b.active]
+    try {
+      const row = id === null
+        ? await one("INSERT INTO promos (code, kind, value, max_discount, min_order, ends_at, usage_limit, per_user_limit, first_order, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id", v)
+        : await one("UPDATE promos SET code=$1, kind=$2, value=$3, max_discount=$4, min_order=$5, ends_at=$6, usage_limit=$7, per_user_limit=$8, first_order=$9, active=$10 WHERE id=$11 RETURNING id", [...v, id])
+      if (!row) throw notFound()
+      return row
+    } catch (e) {
+      throw (e as { code?: string }).code === "23505" ? new AppError("promo_exists", 409) : e
+    }
+  }
+  app.post("/desk/promos", async (req) => {
+    await requireRole(req, "owner")
+    return savePromo(null, req.body)
+  })
+  app.put("/desk/promos/:id", async (req) => {
+    await requireRole(req, "owner")
+    return savePromo(intParam.parse(req.params).id, req.body)
+  })
+  const banner = z.object({
+    title: required, text: longNames, image: z.string().regex(/^\/uploads\/[\w-]+\.webp$/).nullable().default(null), promo_code: z.string().trim().toUpperCase().max(30).nullable().default(null),
+    item_id: z.number().int().nullable().default(null), active: z.boolean().default(true), sort: z.number().int().default(0),
+  })
+  app.post("/desk/banners", async (req) => {
+    await requireRole(req, "owner")
+    const b = banner.parse(req.body)
+    return one("INSERT INTO banners (title, text, image, promo_code, item_id, active, sort) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *", [b.title, b.text, b.image, b.promo_code || null, b.item_id, b.active, b.sort])
+  })
+  app.put("/desk/banners/:id", async (req) => {
+    await requireRole(req, "owner")
+    const b = banner.parse(req.body)
+    const row = await one("UPDATE banners SET title=$1, text=$2, image=$3, promo_code=$4, item_id=$5, active=$6, sort=$7 WHERE id=$8 RETURNING *", [b.title, b.text, b.image, b.promo_code || null, b.item_id, b.active, b.sort, intParam.parse(req.params).id])
+    if (!row) throw notFound()
+    return row
+  })
+  app.delete("/desk/banners/:id", async (req) => {
+    await requireRole(req, "owner")
+    await pool.query("DELETE FROM banners WHERE id = $1", [intParam.parse(req.params).id])
     return { ok: true }
   })
 
@@ -178,8 +249,8 @@ export function restaurantRoutes(app: FastifyInstance): void {
     await desk(req)
     const { q } = z.object({ q: z.string().trim().max(100).default("") }).parse(req.query)
     return many(
-      `SELECT u.id, u.name, u.phone, u.telegram_id::text, u.telegram_username, u.blocked, u.staff_note, u.no_show_count, u.refused_count, u.created_at,
-         count(o.id) FILTER (WHERE o.status = 'completed')::int AS completed_count, coalesce(sum(o.items_total) FILTER (WHERE o.status = 'completed'), 0)::bigint::text AS spent
+      `SELECT u.id, u.name, u.phone, u.telegram_id::text, u.telegram_username, u.blocked, u.staff_note, u.no_show_count, u.refused_count, u.created_at, u.bonus_balance,
+         count(o.id) FILTER (WHERE o.status = 'completed')::int AS completed_count, coalesce(sum(o.items_total - o.discount - o.bonus_used) FILTER (WHERE o.status = 'completed'), 0)::bigint::text AS spent
        FROM users u LEFT JOIN orders o ON o.user_id = u.id
        WHERE u.telegram_id > 0 AND ($1 = '' OR position(lower($1) in lower(u.name)) > 0 OR position($1 in coalesce(u.phone, '')) > 0 OR position(lower($1) in lower(coalesce(u.telegram_username, ''))) > 0)
        GROUP BY u.id ORDER BY max(o.created_at) DESC NULLS LAST, u.created_at DESC LIMIT 100`, [q])
@@ -256,20 +327,6 @@ export function restaurantRoutes(app: FastifyInstance): void {
   app.get("/desk/report", async (req) => {
     await requireRole(req, "owner")
     const q = z.object({ from: day, to: day }).parse(req.query)
-    const range = "(o.created_at AT TIME ZONE 'Asia/Tashkent')::date BETWEEN $1::date AND $2::date"
-    const p = [q.from, q.to]
-    const [totals, days, items, couriers] = await Promise.all([
-      one(`SELECT count(*) FILTER (WHERE status = 'completed')::int AS completed, coalesce(sum(items_total) FILTER (WHERE status = 'completed'), 0)::float8 AS revenue,
-             coalesce(sum(delivery_fee) FILTER (WHERE status = 'completed'), 0)::float8 AS delivery_fees, coalesce(round(avg(items_total) FILTER (WHERE status = 'completed')), 0)::float8 AS average,
-             count(*) FILTER (WHERE status = 'completed' AND type = 'pickup')::int AS pickups, count(*) FILTER (WHERE status IN ('rejected','cancelled'))::int AS cancelled,
-             count(*) FILTER (WHERE status IN ('failed','no_show'))::int AS failed,
-             (SELECT coalesce(sum(d.refund_amount), 0)::float8 FROM disputes d JOIN orders o ON o.id = d.order_id WHERE ${range}) AS refunds
-           FROM orders o WHERE ${range}`, p),
-      many(`SELECT to_char(o.created_at AT TIME ZONE 'Asia/Tashkent', 'YYYY-MM-DD') AS day, count(*)::int AS orders, sum(items_total)::float8 AS revenue FROM orders o WHERE ${range} AND status = 'completed' GROUP BY 1 ORDER BY 1`, p),
-      many(`SELECT i.name, sum(i.qty)::int AS qty, sum(i.qty * i.unit_price)::float8 AS revenue FROM order_items i JOIN orders o ON o.id = i.order_id WHERE ${range} AND o.status = 'completed' GROUP BY i.item_id, i.name ORDER BY revenue DESC LIMIT 15`, p),
-      many(`SELECT s.name, count(*)::int AS orders, sum(o.delivery_fee)::float8 AS fees, round(sum(t.distance_m)::numeric / 1000, 1)::float8 AS km
-            FROM orders o JOIN staff s ON s.id = o.courier_id LEFT JOIN trips t ON t.order_id = o.id WHERE ${range} AND o.status = 'completed' GROUP BY s.id ORDER BY orders DESC`, p),
-    ])
-    return { totals, days, items, couriers }
+    return report(q.from, q.to)
   })
 }

@@ -17,12 +17,13 @@ class _Form extends StatefulWidget {
 
 class _FormState extends State<_Form> {
   static const _tariff = ['base_fare', 'base_km', 'per_km', 'cap_percent', 'wait_free_min', 'wait_per_min', 'wait_max_min', 'round_to'];
-  static const _rules = ['zone_km', 'min_order', 'big_order_sum', 'accept_timeout_min', 'courier_alert_min', 'booking_hours'];
+  static const _rules = ['zone_km', 'min_order', 'big_order_sum', 'accept_timeout_min', 'courier_alert_min', 'booking_hours', 'speed_limit'];
+  static const _loyalty = ['bonus_percent', 'bonus_max_percent'];
   static const _decimals = {'base_km', 'zone_km'};
   late final _t = {for (final k in ['name', 'phone', 'address']) k: TextEditingController(text: widget.s[k] as String)};
   late final _n = {
     for (final k in _tariff) k: TextEditingController(text: '${(widget.s['tariff'] as Json)[k]}'),
-    for (final k in _rules) k: TextEditingController(text: '${widget.s[k]}'),
+    for (final k in [..._rules, ..._loyalty]) k: TextEditingController(text: '${widget.s[k]}'),
   };
   late final List<Json> _hours = [for (final h in widget.s['hours'] as List) {...h as Json}];
   late LatLng _at = LatLng((widget.s['lat'] as num).toDouble(), (widget.s['lng'] as num).toDouble());
@@ -46,7 +47,7 @@ class _FormState extends State<_Form> {
       ...widget.s, for (final e in _t.entries) e.key: e.value.text.trim(), 'lat': _at.latitude, 'lng': _at.longitude, 'hours': _hours,
       // Pauza alohida tugma bilan boshqariladi, eski qiymat uni bekor qilmasin
       'paused': session.config?.paused ?? widget.s['paused'],
-      for (final k in _rules) k: _value(k), 'tariff': {for (final k in _tariff) k: _value(k)},
+      for (final k in [..._rules, ..._loyalty]) k: _value(k), 'tariff': {for (final k in _tariff) k: _value(k)},
     });
     await session.refreshConfig();
     showMessage(tr('saved'));
@@ -99,6 +100,8 @@ class _FormState extends State<_Form> {
               SectionTitle(tr('taximeter')),
               for (final k in _tariff) _number(k),
               Notice([3, 5, 10].map(_example).join('\n'), icon: Icons.calculate_rounded, color: Brand.blue),
+              SectionTitle(tr('bonus')),
+              for (final k in _loyalty) _number(k),
               SectionTitle(tr('rules')),
               for (final k in _rules) _number(k),
             ]),

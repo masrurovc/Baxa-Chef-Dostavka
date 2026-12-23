@@ -8,11 +8,14 @@ final language = ValueNotifier('uz');
 bool hasText(String key) => strings.containsKey(key);
 
 /// Tarjima. {nom} ko'rinishidagi joylar `vars` bilan to'ldiriladi.
-String tr(String key, [Map<String, Object?> vars = const {}]) {
+String tr(String key, [Map<String, Object?> vars = const {}]) => trIn(language.value, key, vars);
+
+/// Aniq tilda: navigator ovozi ilova tilidan farq qilishi mumkin.
+String trIn(String lang, String key, [Map<String, Object?> vars = const {}]) {
   final row = strings[key];
   assert(row != null, "Tarjima yo'q: $key");
   if (row == null) return key;
-  var text = row[switch (language.value) { 'ru' => 1, 'en' => 2, _ => 0 }];
+  var text = row[switch (lang) { 'ru' => 1, 'en' => 2, _ => 0 }];
   for (final e in vars.entries) {
     text = text.replaceAll('{${e.key}}', '${e.value}');
   }

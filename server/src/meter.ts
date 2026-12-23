@@ -3,11 +3,12 @@ import type { Tariff } from "./settings.js"
 
 /** Taksometr: barcha hisob shu yerda. Kuryer ilovasi faqat GPS nuqtalarini yuboradi. */
 
-export interface Point { lat: number; lng: number; at: Date; accuracy: number; mocked: boolean }
+export interface Point { lat: number; lng: number; at: Date; accuracy: number; mocked: boolean; speed?: number | null }
 export interface TripState {
   distance_m: number; points: number; rejected: number; reject_streak: number; mocked: number
   anchor_lat: number; anchor_lng: number; anchor_at: Date
   last_lat: number | null; last_lng: number | null
+  last_at?: Date | null; speed_kmh?: number; max_speed_kmh?: number; overspeed?: number
 }
 
 const MAX_ACCURACY_M = 60
@@ -70,6 +71,14 @@ export function addPoint(s: TripState, p: Point): boolean {
   }
   s.reject_streak = 0
   s.points++
+  // GPS o'zi bergan tezlik (doppler) aniqroq; u bo'lmasa oxirgi nuqtadan hisoblanadi
+  const gap = s.last_at && s.last_lat != null ? (p.at.getTime() - s.last_at.getTime()) / 1000 : 0
+  const computed = gap > 0 ? haversine(s.last_lat!, s.last_lng!, p.lat, p.lng) / gap : 0
+  const ms = p.speed != null && p.speed >= 0 ? p.speed : computed
+  const kmh = ms > MAX_SPEED_MS ? 0 : ms * 3.6
+  s.speed_kmh = kmh < 2 ? 0 : Math.round(kmh)
+  s.max_speed_kmh = Math.max(s.max_speed_kmh ?? 0, s.speed_kmh)
+  s.last_at = p.at
   s.last_lat = p.lat
   s.last_lng = p.lng
   return true
@@ -79,6 +88,7 @@ export interface MeterView {
   distance_m: number; distance_fare: number; waiting_min: number; waiting_fare: number
   fee: number; max_fee: number; capped: boolean; estimated: boolean
   wait_started_at: Date | null; lat: number | null; lng: number | null
+  speed_kmh: number; max_speed_kmh: number; overspeed: number; last_at: Date | null; eta_s: number | null; remaining_m: number | null; started_at: Date
 }
 
 /** Joriy narx. GPS umuman ishlamagan bo'lsa, oldindan ko'rsatilgan taxminiy narx olinadi. */
@@ -102,5 +112,12 @@ export function meterView(order: Row, trip: Row, now = new Date()): MeterView {
     wait_started_at: trip.wait_started_at,
     lat: trip.last_lat,
     lng: trip.last_lng,
+    speed_kmh: trip.arrived_at ? 0 : trip.speed_kmh ?? 0,
+    max_speed_kmh: trip.max_speed_kmh ?? 0,
+    overspeed: trip.overspeed ?? 0,
+    last_at: trip.last_at ?? null,
+    eta_s: trip.arrived_at ? 0 : trip.eta_s ?? null,
+    remaining_m: trip.arrived_at ? 0 : trip.remaining_m ?? null,
+    started_at: trip.started_at,
   }
 }

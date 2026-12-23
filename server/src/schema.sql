@@ -270,3 +270,80 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS messages_user ON messages(user_id, id DESC);
+
+-- ===== 1.1.0: aksiya, promokod, bonus, sharh, sevimlilar, tezlik =====
+-- Faqat qo'shimchalar: ishlab turgan bazada ham xavfsiz qayta bajariladi.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bonus_balance int NOT NULL DEFAULT 0 CHECK (bonus_balance >= 0);
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS tags jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount int NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS promo_id int;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS promo_code text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS bonus_used int NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS bonus_earned int NOT NULL DEFAULT 0;
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_id int;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS last_at timestamptz;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS speed_kmh real NOT NULL DEFAULT 0;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS max_speed_kmh real NOT NULL DEFAULT 0;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS overspeed int NOT NULL DEFAULT 0;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS eta_s int;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS remaining_m int;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS last_speed_kmh real NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS promos (
+  id             serial PRIMARY KEY,
+  code           text UNIQUE NOT NULL,
+  kind           text NOT NULL CHECK (kind IN ('percent','fixed')),
+  value          int NOT NULL CHECK (value > 0),
+  max_discount   int,
+  min_order      int NOT NULL DEFAULT 0,
+  ends_at        timestamptz,
+  usage_limit    int,
+  per_user_limit int NOT NULL DEFAULT 1,
+  first_order    boolean NOT NULL DEFAULT false,
+  active         boolean NOT NULL DEFAULT true,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS banners (
+  id         serial PRIMARY KEY,
+  title      jsonb NOT NULL,
+  text       jsonb NOT NULL DEFAULT '{}',
+  image      text,
+  promo_code text,
+  item_id    int REFERENCES menu_items(id) ON DELETE SET NULL,
+  active     boolean NOT NULL DEFAULT true,
+  sort       int NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS favorites (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id int NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS reviews (
+  order_id       uuid PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+  user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  courier_id     uuid REFERENCES staff(id),
+  rating         int NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  courier_rating int CHECK (courier_rating BETWEEN 1 AND 5),
+  comment        text NOT NULL DEFAULT '',
+  reply          text NOT NULL DEFAULT '',
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS review_items (
+  order_id uuid NOT NULL REFERENCES reviews(order_id) ON DELETE CASCADE,
+  item_id  int NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+  rating   int NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  PRIMARY KEY (order_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS review_items_item ON review_items(item_id);
+-- Har bir buyurtma uchun har bir sabab bir martagina yoziladi: bonus ikki marta berilmaydi
+CREATE TABLE IF NOT EXISTS bonus_log (
+  id         bigserial PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  order_id   uuid REFERENCES orders(id) ON DELETE CASCADE,
+  reason     text NOT NULL CHECK (reason IN ('spent','returned','earned')),
+  amount     int NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (order_id, reason)
+);
+CREATE INDEX IF NOT EXISTS bonus_log_user ON bonus_log(user_id, id DESC);

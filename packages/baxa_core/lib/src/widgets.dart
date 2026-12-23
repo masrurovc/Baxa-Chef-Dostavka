@@ -8,6 +8,8 @@ import 'brand.dart';
 import 'format.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'motion.dart';
+import 'ornament.dart';
 import 'realtime.dart';
 import 'session.dart';
 
@@ -33,7 +35,8 @@ class BaxaApp extends StatelessWidget {
           locale: Locale(lang),
           supportedLocales: const [Locale('uz'), Locale('ru'), Locale('en')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: ListenableBuilder(listenable: session, builder: (context, _) => session.loading ? const Splash() : home(context)),
+          // Til almashganda butun ekran qayta quriladi, o'zgarmas (const) qismlar ham
+          home: KeyedSubtree(key: ValueKey(lang), child: ListenableBuilder(listenable: session, builder: (context, _) => session.loading ? const Splash() : home(context))),
         ),
       );
 }
@@ -43,6 +46,20 @@ class Splash extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Scaffold(backgroundColor: Brand.maroon, body: Center(child: Logo(size: 180)));
 }
+
+/// Server aytgan versiya shu APK'dan yangiroqmi.
+bool newerVersion(String? server) {
+  List<int> parse(String v) => v.split('.').map((x) => int.tryParse(x) ?? 0).toList();
+  if (server == null) return false;
+  final a = parse(server), b = parse(appVersion);
+  for (var i = 0; i < 3; i++) {
+    final x = i < a.length ? a[i] : 0, y = i < b.length ? b[i] : 0;
+    if (x != y) return x > y;
+  }
+  return false;
+}
+
+String etaText(int seconds) => tr('eta_min', {'n': (seconds / 60).ceil().clamp(1, 999)});
 
 class Logo extends StatelessWidget {
   const Logo({super.key, this.size = 40});
@@ -117,13 +134,16 @@ class _BusyButtonState extends State<BusyButton> {
 
 /// Yuklash, xato va bo'sh holatlarni bir xil ko'rsatadigan qobiq.
 class Loader<T> extends StatefulWidget {
-  const Loader({super.key, required this.load, required this.builder, this.live, this.reloadOn = const {}});
+  const Loader({super.key, required this.load, required this.builder, this.live, this.reloadOn = const {}, this.loading});
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, Future<void> Function() reload) builder;
 
   /// Berilsa, shu turdagi jonli hodisalarda (va qayta ulanganda) o'zi yangilanadi.
   final Realtime? live;
   final Set<String> reloadOn;
+
+  /// Yuklanayotgandagi ko'rinish (skelet).
+  final Widget? loading;
   @override
   State<Loader<T>> createState() => LoaderState<T>();
 }
@@ -177,7 +197,7 @@ class LoaderState<T> extends State<Loader<T>> {
     if (_error != null) {
       return Empty(icon: Icons.cloud_off_rounded, title: _error!.text, action: OutlinedButton(onPressed: () => setState(() { _error = null; unawaited(reload()); }), child: Text(tr('retry'))));
     }
-    return const Center(child: CircularProgressIndicator());
+    return widget.loading ?? const Center(child: CircularProgressIndicator());
   }
 }
 
@@ -292,22 +312,22 @@ class StatusChip extends StatelessWidget {
 }
 
 class FoodImage extends StatelessWidget {
-  const FoodImage(this.path, {super.key, this.width, this.height, this.radius = 12});
+  const FoodImage(this.path, {super.key, this.width, this.height, this.radius = 12, this.seed = 0});
   final String? path;
   final double? width;
   final double? height;
   final double radius;
+
+  /// Rasmsiz taomda naqsh shu songa qarab chiziladi: har bir taomning lagani o'ziniki.
+  final int seed;
   @override
   Widget build(BuildContext context) {
-    final empty = Container(
-      width: width, height: height, color: Brand.sand, alignment: Alignment.center,
-      child: Opacity(opacity: .45, child: Logo(size: ((height ?? 80) * .7).clamp(24, 160))),
-    );
+    final empty = PlateArt(seed: seed, width: width, height: height);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: path == null
           ? empty
-          : CachedNetworkImage(imageUrl: imageUrl(path!), width: width, height: height, fit: BoxFit.cover, placeholder: (_, _) => empty, errorWidget: (_, _, _) => empty),
+          : CachedNetworkImage(imageUrl: imageUrl(path!), width: width, height: height, fit: BoxFit.cover, fadeInDuration: const Duration(milliseconds: 250), placeholder: (_, _) => Shimmer(width: width, height: height, radius: 0), errorWidget: (_, _, _) => empty),
     );
   }
 }

@@ -133,6 +133,7 @@ class _CustomerSheetState extends State<_CustomerSheet> {
         Text(c['name'] as String, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text(tr('customer_stats', {'ok': c['completed_count'], 'refused': c['refused_count'], 'noshow': c['no_show_count']}), style: const TextStyle(color: Brand.muted)),
+        Text('${tr('bonus')}: ${sum(c['bonus_balance'] as int? ?? 0)}', style: const TextStyle(color: Brand.gold, fontWeight: FontWeight.w700)),
         const SizedBox(height: 14),
         CustomerContacts(id: c['id'] as String, name: c['name'] as String, phone: c['phone'] as String? ?? '', username: c['telegram_username'] as String?),
         const SizedBox(height: 14),

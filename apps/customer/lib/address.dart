@@ -34,6 +34,7 @@ class AddressesPage extends StatelessWidget {
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: () => guard(() async {
                         await api.delete('/addresses/${a['id']}');
+                        if (address.value?['id'] == a['id']) address.value = null;
                         await reload();
                       }),
                     ),
@@ -46,6 +47,7 @@ class AddressesPage extends StatelessWidget {
               label: Text(tr('new_address')),
               onPressed: () async {
                 final a = await push<Json>(context, const AddressMapPage());
+                if (a != null) address.value = a;
                 if (a == null) return;
                 if (pick && context.mounted) return Navigator.pop(context, a);
                 await reload();

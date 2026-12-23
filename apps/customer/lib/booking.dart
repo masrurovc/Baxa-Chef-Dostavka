@@ -7,8 +7,9 @@ class BookingsPage extends StatelessWidget {
   const BookingsPage({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(tr('nav_booking'))),
-        body: Loader<List<Booking>>(
+        body: Column(children: [
+          PageHeader(tr('nav_booking_title')),
+          Expanded(child: Loader<List<Booking>>(
           live: session.live,
           reloadOn: const {'booking'},
           load: () async => (await api.get('/bookings') as List).cast<Json>().map(Booking.new).toList(),
@@ -54,7 +55,8 @@ class BookingsPage extends StatelessWidget {
                 ),
             ]);
           },
-        ),
+        )),
+        ]),
       );
 }
 

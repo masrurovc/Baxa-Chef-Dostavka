@@ -7,7 +7,9 @@ abstract final class Brand {
   static const maroon = Color(0xFF3F0000);
   static const flame = Color(0xFFFE2827);
   static const cream = Color(0xFFF9F4CF);
-  static const paper = Color(0xFFFDFAF0);
+  static const paper = Color(0xFFFBF6EA);
+  static const gold = Color(0xFFB98A3A);
+  static const line = Color(0xFFEDE3CF);
   static const sand = Color(0xFFF0E9D6);
   static const ink = Color(0xFF241313);
   static const muted = Color(0xFF7A6660);
@@ -15,6 +17,12 @@ abstract final class Brand {
   static const amber = Color(0xFFB86A00);
   static const blue = Color(0xFF1F5F9E);
 }
+
+/// Sarlavhalar uchun bezakli shrift. Faqat yirik yozuvda ishlatiladi.
+TextStyle display(double size, {Color color = Brand.ink, double height = 1.1}) =>
+    TextStyle(fontFamily: 'packages/baxa_core/Yeseva', fontSize: size, color: color, height: height);
+
+const softShadow = [BoxShadow(color: Color(0x14401A10), blurRadius: 24, offset: Offset(0, 8)), BoxShadow(color: Color(0x0A401A10), blurRadius: 4, offset: Offset(0, 1))];
 
 ThemeData baxaTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: Brand.red).copyWith(

@@ -30,4 +30,9 @@ String phoneText(String? p) {
   return m == null ? (p ?? '') : '+998 ${m[1]} ${m[2]} ${m[3]} ${m[4]}';
 }
 
+/// Chart o'qi uchun qisqa yozuv: 1,2 mln, 850 ming.
+String compact(num n, String thousand, String million) => n >= 1000000
+    ? '${(n / 1000000).toStringAsFixed(n % 1000000 == 0 || n >= 10000000 ? 0 : 1).replaceAll('.', ',')}\u00A0$million'
+    : n >= 10000 ? '${(n / 1000).round()}\u00A0$thousand' : digits(n);
+
 String mmss(Duration d) => '${pad2(d.inMinutes)}:${pad2(d.inSeconds % 60)}';

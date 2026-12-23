@@ -3,7 +3,7 @@ import { notFound } from "./errors.js"
 
 type Names = Record<string, string>
 export interface ItemInput {
-  category_id: number; name: Names; description: Names; image: string | null; available: boolean; sort: number
+  category_id: number; name: Names; description: Names; image: string | null; available: boolean; sort: number; tags?: string[]
   variants: { id?: number; name: Names; price: number }[]
   addons: { id?: number; name: Names; price: number }[]
 }
@@ -12,20 +12,24 @@ export interface ItemInput {
 export async function getMenu(all: boolean) {
   const categories = await many(`SELECT * FROM categories ${all ? "" : "WHERE active"} ORDER BY sort, id`)
   const items = await many(`
-    SELECT i.id, i.category_id, i.name, i.description, i.image, i.available, i.sort,
+    SELECT i.id, i.category_id, i.name, i.description, i.image, i.available, i.sort, i.tags,
+      (SELECT round(avg(r.rating), 1)::float8 FROM review_items r WHERE r.item_id = i.id) AS rating,
+      (SELECT count(*)::int FROM review_items r WHERE r.item_id = i.id) AS rating_count,
+      (SELECT coalesce(sum(x.qty), 0)::int FROM order_items x JOIN orders o ON o.id = x.order_id WHERE x.item_id = i.id AND o.status = 'completed' AND o.created_at > now() - interval '60 days') AS sold,
       (SELECT coalesce(json_agg(json_build_object('id', v.id, 'name', v.name, 'price', v.price) ORDER BY v.sort, v.id), '[]') FROM item_variants v WHERE v.item_id = i.id) AS variants,
       (SELECT coalesce(json_agg(json_build_object('id', a.id, 'name', a.name, 'price', a.price) ORDER BY a.sort, a.id), '[]') FROM item_addons a WHERE a.item_id = i.id) AS addons
     FROM menu_items i JOIN categories c ON c.id = i.category_id
     WHERE NOT i.deleted ${all ? "" : "AND c.active"} ORDER BY i.sort, i.id`)
-  return { categories, items }
+  const banners = await many(`SELECT b.id, b.title, b.text, b.image, b.promo_code, b.item_id, b.active, b.sort FROM banners b ${all ? "" : "WHERE b.active"} ORDER BY b.sort, b.id`)
+  return { categories, items, banners }
 }
 
 export async function saveItem(id: number | null, input: ItemInput): Promise<number> {
   return tx(async (db) => {
-    const values = [input.category_id, input.name, input.description, input.image, input.available, input.sort]
+    const values = [input.category_id, input.name, input.description, input.image, input.available, input.sort, JSON.stringify(input.tags ?? [])]
     const row = id === null
-      ? await one("INSERT INTO menu_items (category_id, name, description, image, available, sort) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", values, db)
-      : await one("UPDATE menu_items SET category_id=$1, name=$2, description=$3, image=$4, available=$5, sort=$6 WHERE id=$7 AND NOT deleted RETURNING id", [...values, id], db)
+      ? await one("INSERT INTO menu_items (category_id, name, description, image, available, sort, tags) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id", values, db)
+      : await one("UPDATE menu_items SET category_id=$1, name=$2, description=$3, image=$4, available=$5, sort=$6, tags=$7 WHERE id=$8 AND NOT deleted RETURNING id", [...values, id], db)
     if (!row) throw notFound()
     // Variant ID'lari saqlanadi: mijoz savatidagi taom narx o'zgargandan keyin ham topiladi
     for (const [table, list] of [["item_variants", input.variants], ["item_addons", input.addons]] as const) {

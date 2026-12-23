@@ -31,6 +31,9 @@ export const settingsSchema = z.object({
   accept_timeout_min: z.number().int().min(0).max(240),
   courier_alert_min: z.number().int().min(1).max(120),
   booking_hours: z.number().int().min(1).max(24),
+  bonus_percent: z.number().int().min(0).max(50).default(3),
+  bonus_max_percent: z.number().int().min(0).max(100).default(30),
+  speed_limit: z.number().int().min(20).max(150).default(70),
   tariff: tariffSchema,
 })
 export type Settings = z.infer<typeof settingsSchema>
@@ -50,6 +53,9 @@ export const defaultSettings: Settings = {
   accept_timeout_min: 15,
   courier_alert_min: 5,
   booking_hours: 3,
+  bonus_percent: 3,
+  bonus_max_percent: 30,
+  speed_limit: 70,
   tariff: {
     base_fare: 10_000,
     base_km: 2,

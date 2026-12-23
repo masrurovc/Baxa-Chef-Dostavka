@@ -23,6 +23,13 @@ import { restaurantRoutes } from "./routes-restaurant.js"
 import { getSettings, isOpen } from "./settings.js"
 import { botUsername } from "./telegram.js"
 
+/** Tarqatilayotgan APK versiyasi: eski ilovalar yangilanish borligini shundan biladi. */
+const APP_VERSION = "1.1.0"
+const rating = async () => {
+  const r = await one("SELECT round(avg(rating), 1)::float8 AS value, count(*)::int AS count FROM reviews")
+  return r!.count > 0 ? r : null
+}
+
 export async function buildApp(): Promise<FastifyInstance> {
   const uploads = resolve(config.dataDir, "uploads")
   mkdirSync(uploads, { recursive: true })
@@ -58,6 +65,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     return {
       name: s.name, phone: s.phone, address: s.address, lat: s.lat, lng: s.lng, hours: s.hours, paused: s.paused, open: isOpen(s),
       min_order: s.min_order, zone_km: s.zone_km, tariff: s.tariff, booking_hours: s.booking_hours, bot: botUsername(), firebase,
+      bonus_percent: s.bonus_percent, bonus_max_percent: s.bonus_max_percent, speed_limit: s.speed_limit, version: APP_VERSION, rating: await rating(),
     }
   })
   app.get("/menu", () => getMenu(false))

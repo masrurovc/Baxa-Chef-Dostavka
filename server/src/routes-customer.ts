@@ -5,11 +5,13 @@ import * as bookings from "./bookings.js"
 import { addMessage, listMessages } from "./chat.js"
 import { many, one, pool, type Row } from "./db.js"
 import { AppError, notFound } from "./errors.js"
+import { bonusHistory } from "./loyalty.js"
 import * as orders from "./orders.js"
+import { addReview, itemReviews } from "./reviews.js"
 import { botUsername } from "./telegram.js"
 
 const userView = (u: Row) => ({
-  id: u.id, name: u.name, phone: u.phone, phone_verified: u.phone_verified_at !== null, telegram_username: u.telegram_username, lang: u.lang,
+  id: u.id, name: u.name, phone: u.phone, phone_verified: u.phone_verified_at !== null, telegram_username: u.telegram_username, lang: u.lang, bonus: u.bonus_balance, since: u.created_at,
 })
 export const idParam = z.object({ id: z.uuid() })
 const text = (max: number) => z.string().trim().max(max)
@@ -17,10 +19,11 @@ const orderItems = z.array(z.object({
   variant_id: z.number().int(), addon_ids: z.array(z.number().int()).max(20).default([]), qty: z.number().int().min(1).max(50), comment: text(200).default(""),
 })).min(1).max(50)
 const coords = { lat: z.number().min(-90).max(90).nullable().default(null), lng: z.number().min(-180).max(180).nullable().default(null) }
+const loyalty = { promo_code: text(30).default(""), use_bonus: z.boolean().default(false) }
 const orderBody = z.object({
   client_key: z.uuid(), type: z.enum(["delivery", "pickup"]), items: orderItems, address: text(300).default(""), address_details: text(300).default(""),
   ...coords, comment: text(500).default(""), change_from: z.number().int().min(0).max(100_000_000).nullable().default(null),
-  expected_items_total: z.number().int().nullable().default(null),
+  expected_items_total: z.number().int().nullable().default(null), expected_food_total: z.number().int().nullable().default(null), ...loyalty,
 })
 
 export function customerRoutes(app: FastifyInstance): void {
@@ -65,13 +68,14 @@ export function customerRoutes(app: FastifyInstance): void {
     if (busy) throw new AppError("has_active_order", 409)
     const anonymous = -Number.parseInt(hash(a.id).slice(0, 12), 16)
     for (const sql of [
-      "DELETE FROM addresses WHERE user_id = $1", "DELETE FROM messages WHERE user_id = $1", "DELETE FROM phone_codes WHERE user_id = $1",
+      "DELETE FROM addresses WHERE user_id = $1", "DELETE FROM favorites WHERE user_id = $1", "DELETE FROM bonus_log WHERE user_id = $1",
+      "UPDATE reviews SET comment = '' WHERE user_id = $1", "DELETE FROM messages WHERE user_id = $1", "DELETE FROM phone_codes WHERE user_id = $1",
       "DELETE FROM devices WHERE user_id = $1", "DELETE FROM login_requests WHERE user_id = $1", "DELETE FROM sessions WHERE user_id = $1",
       "UPDATE bookings SET name = '', phone = '', comment = '', status = CASE WHEN status IN ('requested','confirmed') THEN 'cancelled' ELSE status END WHERE user_id = $1",
       "UPDATE orders SET address = '', address_details = '', comment = '', lat = NULL, lng = NULL WHERE user_id = $1",
       "DELETE FROM trip_points WHERE order_id IN (SELECT id FROM orders WHERE user_id = $1)",
     ]) await pool.query(sql, [a.id])
-    await pool.query("UPDATE users SET telegram_id = $2, telegram_username = NULL, name = '—', phone = NULL, phone_verified_at = NULL, staff_note = '' WHERE id = $1", [a.id, anonymous])
+    await pool.query("UPDATE users SET telegram_id = $2, telegram_username = NULL, name = '—', phone = NULL, phone_verified_at = NULL, staff_note = '', bonus_balance = 0 WHERE id = $1", [a.id, anonymous])
     return { ok: true }
   })
 
@@ -88,8 +92,8 @@ export function customerRoutes(app: FastifyInstance): void {
   })
 
   app.post("/orders/quote", async (req) => {
-    await requireRole(req, "customer")
-    return orders.quote(z.object({ type: z.enum(["delivery", "pickup"]), items: orderItems, ...coords }).parse(req.body))
+    const a = await requireRole(req, "customer")
+    return orders.quote(a, z.object({ type: z.enum(["delivery", "pickup"]), items: orderItems, ...coords, ...loyalty }).parse(req.body))
   })
   app.post("/orders", async (req) => orders.createOrder(await requireRole(req, "customer"), orderBody.parse(req.body)))
   app.get("/orders", async (req) => {
@@ -103,6 +107,35 @@ export function customerRoutes(app: FastifyInstance): void {
     return orders.customerView(o)
   })
   app.post("/orders/:id/cancel", async (req) => orders.cancelByCustomer(await requireRole(req, "customer"), idParam.parse(req.params).id))
+
+  app.get("/orders/:id/route", async (req) => {
+    const a = await requireRole(req, "customer")
+    const o = await orders.loadOrder(idParam.parse(req.params).id)
+    if (o.user_id !== a.id) throw notFound()
+    return orders.orderRoute(o)
+  })
+  app.post("/orders/:id/review", async (req) => {
+    const a = await requireRole(req, "customer")
+    const star = z.number().int().min(1).max(5)
+    const b = z.object({ rating: star, courier_rating: star.nullable().default(null), comment: text(1000).default(""), items: z.array(z.object({ item_id: z.number().int(), rating: star })).max(50).default([]) }).parse(req.body)
+    const { id } = idParam.parse(req.params)
+    await addReview(a, id, b)
+    return orders.customerView(await orders.loadOrder(id))
+  })
+  app.get("/items/:id/reviews", async (req) => itemReviews(z.object({ id: z.coerce.number().int() }).parse(req.params).id))
+  app.get("/favorites", async (req) => (await many("SELECT item_id FROM favorites WHERE user_id = $1 ORDER BY created_at DESC", [(await requireRole(req, "customer")).id])).map((r) => r.item_id))
+  app.put("/favorites/:id", async (req) => {
+    const a = await requireRole(req, "customer")
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params)
+    const { on } = z.object({ on: z.boolean() }).parse(req.body)
+    if (on) await pool.query("INSERT INTO favorites (user_id, item_id) SELECT $1, id FROM menu_items WHERE id = $2 ON CONFLICT DO NOTHING", [a.id, id])
+    else await pool.query("DELETE FROM favorites WHERE user_id = $1 AND item_id = $2", [a.id, id])
+    return { ok: true }
+  })
+  app.get("/me/bonus", async (req) => {
+    const a = await requireRole(req, "customer")
+    return { balance: a.row.bonus_balance, history: await bonusHistory(a.id) }
+  })
 
   app.get("/bookings", async (req) => bookings.listForUser((await requireRole(req, "customer")).id))
   app.post("/bookings", async (req) => {

@@ -18,8 +18,10 @@ class SignInPrompt extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: Empty(icon: icon, title: tr('sign_in_needed'), text: text, action: FilledButton(onPressed: () => requireSignIn(context), child: Text(tr('sign_in')))),
+        body: Column(children: [
+          PageHeader(title),
+          Expanded(child: Empty(icon: icon, title: tr('sign_in_needed'), text: text, action: FilledButton(onPressed: () => requireSignIn(context), child: Text(tr('sign_in'))))),
+        ]),
       );
 }
 
@@ -88,8 +90,11 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Brand.maroon,
-        appBar: AppBar(),
-        body: SafeArea(
+        body: SuzaniBackground(
+          child: SafeArea(
+            child: Column(children: [
+              const Align(alignment: Alignment.centerLeft, child: BackButton(color: Brand.cream)),
+              Expanded(
           child: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
@@ -98,7 +103,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                 child: Column(children: [
                   const Logo(size: 190),
                   const SizedBox(height: 26),
-                  Text(tr('login_title'), textAlign: TextAlign.center, style: const TextStyle(color: Brand.cream, fontSize: 26, fontWeight: FontWeight.w800, height: 1.2)),
+                  Text(tr('login_title'), textAlign: TextAlign.center, style: display(33, color: Brand.cream)),
                   const SizedBox(height: 10),
                   Text(_request == null ? tr('login_text') : tr('login_waiting'), textAlign: TextAlign.center, style: TextStyle(color: Brand.cream.withValues(alpha: .8), fontSize: 15, height: 1.45)),
                   const SizedBox(height: 26),
@@ -114,6 +119,9 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                 ]),
               ),
             ),
+          ),
+              ),
+            ]),
           ),
         ),
       );

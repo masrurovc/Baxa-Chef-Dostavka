@@ -16,6 +16,7 @@ jobs:
     defaults: { run: { working-directory: server } }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # yangilanish testi eski sxemani tarixdan oladi
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
       - run: npm ci

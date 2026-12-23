@@ -114,6 +114,7 @@ class _OrderPageState extends State<OrderPage> {
         const SizedBox(height: 14),
         Notice('${tr(o.isPickup ? 'call_must' : 'call_advised')}\n${o.callHints.map((h) => '• ${tr('hint_$h')}').join('\n')}', icon: Icons.call_rounded),
       ],
+      if (o.review != null) ...[const SizedBox(height: 14), Panel(child: Row(children: [Expanded(child: Text((o.review!['comment'] as String).isEmpty ? tr('reviews') : '“${o.review!['comment']}”')), Stars(o.review!['rating'] as int)]))],
       if (dispute != null) ...[const SizedBox(height: 14), _Dispute(dispute)],
       const SizedBox(height: 14),
       Panel(
@@ -121,7 +122,9 @@ class _OrderPageState extends State<OrderPage> {
           OrderLines(o.items),
           if (o.comment.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Notice(o.comment, icon: Icons.chat_bubble_outline_rounded)),
           const Divider(height: 24),
-          Pair(tr(o.isPickup ? 'take_from_customer' : 'take_from_courier'), sum(o.itemsTotal), bold: true, color: Brand.red),
+          if (o.discount > 0) Pair('${tr('discount')} ${o.promoCode ?? ''}', '−${sum(o.discount)}', color: Brand.green),
+          if (o.bonusUsed > 0) Pair(tr('bonus'), '−${sum(o.bonusUsed)}', color: Brand.gold),
+          Pair(tr(o.isPickup ? 'take_from_customer' : 'take_from_courier'), sum(o.foodTotal), bold: true, color: Brand.red),
           if (!o.isPickup) Pair(tr('delivery_to_courier'), '${o.deliveryFee == null ? '≈ ' : ''}${sum(o.fee)}'),
           if (o.changeFrom != null) Pair(tr('change_from_short'), sum(o.changeFrom!)),
         ]),
@@ -150,13 +153,12 @@ class _OrderPageState extends State<OrderPage> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: SizedBox(
-                  height: 220,
+                  height: 240,
                   child: BaxaMap(
-                    center: LatLng(o.lat!, o.lng!), fit: [LatLng(config.lat, config.lng), LatLng(o.lat!, o.lng!)],
+                    car: o.active && o.meter?.lat != null ? LatLng(o.meter!.lat!, o.meter!.lng!) : null, center: LatLng(o.lat!, o.lng!), fit: [LatLng(config.lat, config.lng), LatLng(o.lat!, o.lng!)],
                     markers: [
                       pin(LatLng(config.lat, config.lng), Icons.storefront_rounded, Brand.maroon),
                       pin(LatLng(o.lat!, o.lng!), Icons.home_rounded, Brand.green),
-                      if (o.active && (o.meter?.lat ?? courier?['lat']) != null) pin(LatLng(((o.meter?.lat ?? courier!['lat']) as num).toDouble(), ((o.meter?.lng ?? courier!['lng']) as num).toDouble()), Icons.delivery_dining_rounded, Brand.red),
                     ],
                   ),
                 ),
@@ -189,6 +191,8 @@ class _OrderPageState extends State<OrderPage> {
               Pair(tr('meter_distance', {'km': km(o.meter!.distanceM)}), sum(o.meter!.distanceFare)),
               Pair(tr('meter_waiting', {'n': o.meter!.waitingMin}), sum(o.meter!.waitingFare)),
               Pair(tr('meter_estimated'), '${km(o.estDistanceM)} km · ${sum(o.estFee)}'),
+              Pair(tr('speed'), '${o.meter!.speed} km/h'),
+              Pair(tr('max_speed'), '${o.meter!.maxSpeed} km/h', color: o.meter!.overspeed > 0 ? Brand.red : null),
               if (o.meter!.capped) Text(tr('flag_capped'), style: const TextStyle(color: Brand.amber, fontWeight: FontWeight.w600)),
               if (o.meter!.estimated) Text(tr('flag_estimated'), style: const TextStyle(color: Brand.amber, fontWeight: FontWeight.w600)),
               if (_flags != null && (_flags!['mocked'] as int) > 0) Text(tr('flag_mocked', {'n': _flags!['mocked']}), style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w700)),
@@ -224,8 +228,8 @@ class _OrderPageState extends State<OrderPage> {
             ]),
           ],
         'ready' when o.courierState == 'at_restaurant' => [
-            BusyButton(key: const ValueKey('handover'), label: tr('handover', {'sum': sum(o.itemsTotal)}), icon: Icons.payments_rounded, color: Brand.green, onPressed: () async {
-              if (await confirm(context, tr('handover_q', {'sum': sum(o.itemsTotal), 'name': o.courier?['name']}), yes: tr('handover_yes'))) await _act('handover');
+            BusyButton(key: const ValueKey('handover'), label: tr('handover', {'sum': sum(o.foodTotal)}), icon: Icons.payments_rounded, color: Brand.green, onPressed: () async {
+              if (await confirm(context, tr('handover_q', {'sum': sum(o.foodTotal), 'name': o.courier?['name']}), yes: tr('handover_yes'))) await _act('handover');
             }),
           ],
         'ready' when o.courierState == 'searching' => [BusyButton(key: const ValueKey('assign'), label: tr('assign_courier'), icon: Icons.person_add_alt_rounded, outlined: true, onPressed: () => _assign(o))],
@@ -357,7 +361,7 @@ class _ResolveDialog extends StatefulWidget {
 
 class _ResolveDialogState extends State<_ResolveDialog> {
   String _decision = 'refund';
-  late final _amount = TextEditingController(text: '${widget.o.itemsTotal}');
+  late final _amount = TextEditingController(text: '${widget.o.foodTotal}');
   final _note = TextEditingController();
   @override
   void dispose() {
@@ -371,7 +375,7 @@ class _ResolveDialogState extends State<_ResolveDialog> {
         title: Text(tr('resolve_dispute')),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Pair(tr('courier_paid'), sum(widget.o.itemsTotal)),
+            Pair(tr('courier_paid'), sum(widget.o.foodTotal)),
             Pair(tr('delivery_fee_sum'), sum(widget.o.fee)),
             RadioGroup<String>(
               groupValue: _decision,

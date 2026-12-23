@@ -114,7 +114,12 @@ class OrderCard extends StatelessWidget {
         const SizedBox(height: 4),
         Text(o.items.map((i) => '${i.qty}× ${i.name}').join(', '), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
         const SizedBox(height: 8),
-        Text(sum(o.itemsTotal), style: const TextStyle(fontWeight: FontWeight.w800)),
+        Row(children: [
+          Expanded(child: Text(sum(o.foodTotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+          if (o.status == 'on_way' && o.meter?.etaS != null) Text(etaText(o.meter!.etaS!), style: const TextStyle(color: Brand.blue, fontWeight: FontWeight.w800)),
+          if (o.status == 'preparing' && o.prepMinutes != null) Text(hhmm(o.acceptedAt!.add(Duration(minutes: o.prepMinutes!))), style: const TextStyle(color: Brand.amber, fontWeight: FontWeight.w800)),
+        ]),
+        if (o.status == 'on_way' && o.meter != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${km(o.meter!.distanceM)} km · ${o.meter!.speed} km/h · ${sum(o.meter!.fee)}', style: const TextStyle(color: Brand.muted, fontSize: 13))),
         const SizedBox(height: 4),
         Row(children: [
           Icon(o.isPickup ? Icons.storefront_rounded : Icons.delivery_dining_rounded, size: 18, color: here ? Brand.green : Brand.muted),
