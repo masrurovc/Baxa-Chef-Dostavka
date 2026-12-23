@@ -104,7 +104,7 @@ Shundan keyin `https://baxachef.uz` sahifasida yuklab olish tugmalari ishlaydi.
 
 1. Xaritada belgini chayxana eshigiga qo'ying. **Bu eng muhimi:** masofa va taksometr shu nuqtadan hisoblanadi.
 2. Telefon, manzil va ish vaqtini kiriting.
-3. Taksometr narxlarini belgilang. Pastdagi misol natijani darhol ko'rsatadi.
+3. Ikkita tarifni belgilang: **mijoz uchun yetkazish narxi** va **kuryer haqi**. Pastdagi solishtirish jadvali har masofada restoran qancha qo'shishini yoki olib qolishini darhol ko'rsatadi. Kuryerlarga vaqtli bonus ham shu yerda.
 
 Joylashuvni saqlagach, yo'l xaritasini tayyorlang. U restoran atrofidagi 60 km ni oladi, shuning uchun joylashuv to'g'ri bo'lishi kerak:
 
