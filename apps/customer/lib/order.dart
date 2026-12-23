@@ -106,7 +106,10 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
     _sub = session.live.events.listen((e) {
       if (e.type == 'ready') unawaited(_load());
       if (e.type == 'order' && (e.data as Json)['id'] == widget.id) _set(Order(e.data as Json));
-      if (e.type == 'meter' && (e.data as Json)['order_id'] == widget.id && _order != null) setState(() => _order = _order!.withMeter(e.data as Json));
+      if (e.type == 'meter' && (e.data as Json)['order_id'] == widget.id && _order != null) {
+        setState(() => _order = _order!.withMeter(e.data as Json));
+        _keepCourierVisible();
+      }
     });
     _tick = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_order?.status == 'arrived' || _order?.status == 'on_way') setState(() {});
@@ -114,6 +117,20 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
     });
     WidgetsBinding.instance.addObserver(this);
     unawaited(_load().then((_) { if (widget.pay) return _pay(); }));
+  }
+
+  /// Kuryer varaq ortiga yoki xarita chetiga chiqib ketsa, ko'rinish qayta moslanadi.
+  void _keepCourierVisible() {
+    final o = _order!, m = o.meter;
+    if (m?.lat == null || o.lat == null || o.status != 'on_way') return;
+    final car = LatLng(m!.lat!, m.lng!), size = MediaQuery.sizeOf(context), top = MediaQuery.paddingOf(context).top;
+    try {
+      final p = _map.camera.latLngToScreenOffset(car);
+      if (Rect.fromLTRB(28, top + 60, size.width - 28, size.height * .5 - 34).contains(p)) return;
+      _map.fitCamera(CameraFit.coordinates(coordinates: [LatLng(o.lat!, o.lng!), car], padding: EdgeInsets.fromLTRB(56, top + 84, 56, 96), maxZoom: 16.5));
+    } catch (_) {
+      // Xarita hali ochilmagan
+    }
   }
 
   bool _paying = false;
@@ -414,7 +431,7 @@ class _LiveMeter extends StatelessWidget {
         child: Column(children: [
           Row(children: [
             const Icon(Icons.speed_rounded, color: Brand.cream, size: 18), const SizedBox(width: 8),
-            Expanded(child: Text(tr(arrived ? 'courier_waits' : 'live_trip'), style: const TextStyle(color: Brand.cream, fontWeight: FontWeight.w700))),
+            Expanded(child: Text(tr(arrived ? 'courier_waits' : 'delivery_fee_short'), style: const TextStyle(color: Brand.cream, fontWeight: FontWeight.w700))),
             Text(sum(o.customerFee), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
           ]),
           const SizedBox(height: 12),

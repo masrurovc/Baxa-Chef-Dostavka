@@ -131,7 +131,7 @@ class _OfferCard extends StatelessWidget {
             Pair(tr('pay_restaurant_cash'), sum(o.payRestaurant), bold: true),
             Pair(tr('collect_from_customer'), sum(o.collect)),
           ],
-          const SizedBox(height: 4),
+          const SizedBox(height: 10),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.location_on_rounded, color: Brand.red, size: 20),
             const SizedBox(width: 8),

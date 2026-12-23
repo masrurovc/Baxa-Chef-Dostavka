@@ -55,7 +55,7 @@ class ProfilePage extends StatelessWidget {
                     _Group([
                       _Row(Icons.favorite_rounded, tr('favorites'), note: favorites.value.isEmpty ? null : '${favorites.value.length}', onTap: () => push(context, const FavoritesPage())),
                       _Row(Icons.location_on_rounded, tr('my_addresses'), onTap: () => push(context, const AddressesPage())),
-                      _Row(Icons.phone_rounded, me['phone_verified'] == true ? tr('phone') : tr('add_phone'), note: me['phone_verified'] == true ? phoneText(me['phone'] as String?) : null, onTap: () => push(context, const PhonePage())),
+                      _Row(Icons.phone_rounded, me['phone_verified'] == true ? tr('phone_short') : tr('add_phone'), note: me['phone_verified'] == true ? phoneText(me['phone'] as String?) : null, onTap: () => push(context, const PhonePage())),
                       _Row(Icons.chat_bubble_rounded, tr('nav_chat'), note: unread.value > 0 ? '${unread.value}' : null, onTap: () => push(context, const ChatPage())),
                     ]),
                   const SizedBox(height: 22),
@@ -135,7 +135,7 @@ class BonusCard extends StatelessWidget {
         child: Container(
           height: 128, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFE9C479), Color(0xFFB98A3A), Color(0xFF8A6220)])),
           child: Stack(children: [
-            const Positioned(right: -36, top: -30, bottom: -30, width: 190, child: Opacity(opacity: .28, child: PlateArt(seed: 0, background: false))),
+            const Positioned(right: -70, top: -24, bottom: -24, width: 176, child: Opacity(opacity: .3, child: PlateArt(seed: 0, background: false))),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [

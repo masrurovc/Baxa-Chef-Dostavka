@@ -75,7 +75,7 @@ class _FormState extends State<_Form> {
           for (final k in [2, 4, 6, 10])
             TableRow(children: [
               Text('$k', style: const TextStyle(fontWeight: FontWeight.w800)),
-              for (final (v, color) in [(digits(_fare('d_', k)), Brand.ink), (digits(_fare('', k)), Brand.ink), (signed(_fare('d_', k) - _fare('', k)).replaceAll(RegExp(r'[^\d+−\s\u00A0]'), '').trim(), _fare('d_', k) < _fare('', k) ? Brand.red : Brand.green)])
+              for (final (v, color) in [(digits(_fare('d_', k)), Brand.ink), (digits(_fare('', k)), Brand.ink), (signed(_fare('d_', k) - _fare('', k)).replaceAll(RegExp(r'[^\d+−\s\u00A0]'), '').trim(), _fare('d_', k) == _fare('', k) ? Brand.muted : _fare('d_', k) < _fare('', k) ? Brand.red : Brand.green)])
                 Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text(v, textAlign: TextAlign.end, style: TextStyle(fontWeight: FontWeight.w700, color: color, fontFeatures: const [FontFeature.tabularFigures()]))),
             ]),
         ]),

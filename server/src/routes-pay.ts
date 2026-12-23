@@ -5,6 +5,7 @@ import { notFound } from "./errors.js"
 import { fakeBank } from "./pay-sandbox.js"
 import { paymentByCallback, testPayments } from "./payments.js"
 import { confirmPayment } from "./orders.js"
+import { money } from "./texts.js"
 
 const page = (title: string, body: string) => `<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fbf6e9;color:#241414;font:17px/1.5 system-ui,sans-serif;text-align:center}main{padding:32px;max-width:360px}h1{color:#420000;font-size:26px;margin:18px 0 8px}
@@ -32,7 +33,7 @@ export async function paymentRoutes(app: FastifyInstance): Promise<void> {
   }
   app.get("/pay/sandbox/:id", (req, reply) => {
     const p = fake(req.params)
-    return reply.type("text/html").send(page("Sinov to'lovi", `<h1>Sinov to'lovi</h1><p>${p.amount} so'm. Bu haqiqiy bank emas, pul yechilmaydi.</p><form method="post"><button name="state" value="paid">To'lash</button><button class="no" name="state" value="failed">Rad etish</button></form>`))
+    return reply.type("text/html").send(page("Sinov to'lovi", `<h1>Sinov to'lovi</h1><p>${money(p.amount)} so'm. Bu haqiqiy bank emas, pul yechilmaydi.</p><form method="post"><button name="state" value="paid">To'lash</button><button class="no" name="state" value="failed">Rad etish</button></form>`))
   })
   app.post("/pay/sandbox/:id", async (req, reply) => {
     const p = fake(req.params)

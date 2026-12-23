@@ -73,6 +73,8 @@ class BaxaMap extends StatelessWidget {
 }
 
 Marker pin(LatLng at, IconData icon, Color color) => Marker(
+      // Navigator xaritani bursa ham belgi tik turadi
+      rotate: true,
       point: at,
       width: 44,
       height: 44,

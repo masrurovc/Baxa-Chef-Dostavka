@@ -22,7 +22,8 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final StreamSubscription<Json> _taps;
   late final StreamSubscription<LiveEvent> _live;
-  final _opened = <int>{0};
+  // Til almashganda sahifa qayta quriladi: ochiq turgan bo'lim ham darhol chizilishi kerak
+  final _opened = <int>{0, tab.value};
   bool _wasSignedIn = false;
 
   @override

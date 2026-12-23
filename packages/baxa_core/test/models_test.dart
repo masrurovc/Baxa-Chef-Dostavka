@@ -19,4 +19,15 @@ void main() {
     final next = o.withMeter({'fee': 16500, 'total': 98500});
     expect([next.fee, next.total, next.itemsTotal, next.active], [16500, 98500, 82000, true]);
   });
+
+  test('naqd va karta: kuryer kimga qancha beradi va oladi', () {
+    Order order(String method) => Order({'items_total': 82000, 'food_total': 80000, 'customer_fee': 12000, 'fee': 21000, 'total': 92000, 'payment_method': method});
+    expect([order('cash').payRestaurant, order('cash').collect], [80000, 92000]);
+    expect([order('card').payRestaurant, order('card').collect], [0, 0]);
+  });
+
+  test('taksometr bonusi kutish hisobida yo\'qolmaydi', () {
+    final m = Meter({...meter(const Duration(minutes: 8, seconds: 5)) as Map<String, dynamic>, 'bonus': 4000});
+    expect(m.ticking(tariff).fee, 25500);
+  });
 }
