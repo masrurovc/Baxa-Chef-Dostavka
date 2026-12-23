@@ -15,7 +15,7 @@ String customerStatus(Order o) => switch (o.status) {
     };
 
 IconData orderIcon(Order o) => switch (o.status) {
-      'new' => Icons.hourglass_top_rounded,
+      'new' || 'awaiting_payment' => Icons.hourglass_top_rounded,
       'preparing' => Icons.soup_kitchen_rounded,
       'ready' => Icons.room_service_rounded,
       'on_way' => Icons.delivery_dining_rounded,
@@ -27,7 +27,7 @@ IconData orderIcon(Order o) => switch (o.status) {
 List<(String, IconData)> _steps(Order o) => o.isPickup
     ? [('step_accepted', Icons.check_rounded), ('step_cooking', Icons.soup_kitchen_rounded), ('step_pickup', Icons.storefront_rounded)]
     : [('step_accepted', Icons.check_rounded), ('step_cooking', Icons.soup_kitchen_rounded), ('step_on_way', Icons.delivery_dining_rounded), ('step_here', Icons.home_rounded)];
-int _stepNow(Order o) => switch (o.status) { 'new' => 0, 'preparing' => 1, 'ready' => o.isPickup ? 2 : 1, 'on_way' => 2, 'arrived' => 3, _ => _steps(o).length };
+int _stepNow(Order o) => switch (o.status) { 'new' || 'awaiting_payment' => 0, 'preparing' => 1, 'ready' => o.isPickup ? 2 : 1, 'on_way' => 2, 'arrived' => 3, _ => _steps(o).length };
 
 /// Bosqichlar chizig'i: hozirgi bo'lak ichida yorug'lik yugurib turadi.
 class ProgressLine extends StatelessWidget {
@@ -82,13 +82,16 @@ class _RunningState extends State<_Running> with SingleTickerProviderStateMixin 
 }
 
 class OrderPage extends StatefulWidget {
-  const OrderPage({super.key, required this.id});
+  const OrderPage({super.key, required this.id, this.pay = false});
   final String id;
+
+  /// Savatdan karta bilan kelgan bo'lsa, bank sahifasi darhol ochiladi.
+  final bool pay;
   @override
   State<OrderPage> createState() => _OrderPageState();
 }
 
-class _OrderPageState extends State<OrderPage> {
+class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
   Order? _order;
   RouteData? _route;
   String _routeFor = '';
@@ -107,12 +110,44 @@ class _OrderPageState extends State<OrderPage> {
     });
     _tick = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_order?.status == 'arrived' || _order?.status == 'on_way') setState(() {});
+      if (_order?.status == 'awaiting_payment' && _paying) unawaited(_checkPayment());
     });
-    unawaited(_load());
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load().then((_) { if (widget.pay) return _pay(); }));
+  }
+
+  bool _paying = false;
+
+  /// Bank ilovasidan qaytganda holat darhol so'raladi.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _order?.status == 'awaiting_payment') unawaited(_checkPayment());
+  }
+
+  Future<void> _checkPayment() async {
+    try {
+      final o = Order(await api.post('/orders/${widget.id}/pay', {'open': false}) as Json);
+      if (o.payment?['status'] == 'failed' && _paying) {
+        _paying = false;
+        showMessage(tr('payment_failed'));
+      }
+      _set(o);
+    } on ApiException catch (_) {}
+  }
+
+  Future<void> _pay() async {
+    if (_order?.status != 'awaiting_payment') return;
+    final o = Order(await api.post('/orders/${widget.id}/pay') as Json);
+    _set(o);
+    if (o.status != 'awaiting_payment') return;
+    if (o.payUrl == null) return showMessage(tr('err_payment_unavailable'));
+    _paying = true;
+    await openWeb(o.payUrl!);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_sub.cancel());
     _tick.cancel();
     _map.dispose();
@@ -124,6 +159,10 @@ class _OrderPageState extends State<OrderPage> {
     final before = _order?.status;
     setState(() => _order = o);
     unawaited(_loadRoute(o));
+    if (before == 'awaiting_payment' && o.status == 'new') {
+      _paying = false;
+      showMessage(tr('payment_ok'));
+    }
     if (before != null && before != 'completed' && o.status == 'completed') {
       unawaited(session.refreshMe());
       Timer(const Duration(milliseconds: 900), () {
@@ -239,13 +278,15 @@ class _OrderPageState extends State<OrderPage> {
   }
 
   Widget _details(Order o) {
-    final meter = o.active && o.tariff != null ? o.meter?.ticking(o.tariff!) : o.meter;
+    final meter = o.meter;
     final courier = o.courier;
-    final failed = {'rejected', 'cancelled', 'failed', 'no_show'}.contains(o.status);
+    final failed = {'rejected', 'cancelled', 'failed', 'no_show', 'expired'}.contains(o.status);
     final phone = session.config?.phone ?? '';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (failed && o.cancelReason != null) ...[Notice(hasText('reason_${o.cancelReason}') ? tr('reason_${o.cancelReason}') : o.cancelReason!, color: Brand.red), const SizedBox(height: 12)],
-      if (o.isPickup && o.active) ...[_Card(child: ProgressLine(o, labels: true)), const SizedBox(height: 12)],
+      if (o.status == 'awaiting_payment') ...[_PayCard(o, onPay: _pay), const SizedBox(height: 12)],
+      if (o.refunded + o.refunding > 0) ...[Notice(tr(o.refunding > 0 ? 'refund_going' : 'refund_sent', {'sum': sum(o.refunded + o.refunding)}), icon: Icons.replay_rounded, color: Brand.blue), const SizedBox(height: 12)],
+      if (o.isPickup && o.active && o.status != 'awaiting_payment') ...[_Card(child: ProgressLine(o, labels: true)), const SizedBox(height: 12)],
       if (courier != null) ...[_Courier(o, courier), const SizedBox(height: 12)],
       if (o.status == 'on_way' || o.status == 'arrived') ...[_LiveMeter(o, meter!), const SizedBox(height: 12)],
       if (o.status == 'completed' && o.review == null) ...[
@@ -273,13 +314,9 @@ class _OrderPageState extends State<OrderPage> {
           Pair(tr('items_total'), sum(o.itemsTotal)),
           if (o.discount > 0) Pair('${tr('discount')} ${o.promoCode ?? ''}', '−${sum(o.discount)}', color: Brand.green),
           if (o.bonusUsed > 0) Pair(tr('bonus'), '−${sum(o.bonusUsed)}', color: Brand.gold),
-          if (!o.isPickup && meter == null) Pair(tr('delivery_estimate', {'km': km(o.estDistanceM)}), '≈ ${sum(o.estFee)}'),
-          if (!o.isPickup && meter != null) ...[
-            Pair(tr('meter_distance', {'km': km(meter.distanceM)}), sum(meter.distanceFare)),
-            if (meter.waitingFare > 0) Pair(tr('meter_waiting', {'n': meter.waitingMin}), sum(meter.waitingFare)),
-          ],
+          if (!o.isPickup) Pair(tr('delivery_estimate', {'km': km(o.estDistanceM)}), sum(o.customerFee)),
           const Divider(height: 26),
-          Pair(tr(o.status == 'completed' ? 'paid_total' : o.isPickup ? 'pay_there' : 'to_pay_cash'), '${meter == null && !o.isPickup ? '≈ ' : ''}${sum(o.foodTotal + (o.isPickup ? 0 : o.deliveryFee ?? meter?.fee ?? o.estFee))}', bold: true, color: Brand.red),
+          Pair(tr(o.status == 'completed' || o.payment?['status'] == 'paid' ? 'paid_total' : o.byCard ? 'to_pay_card' : o.isPickup ? 'pay_there' : 'to_pay_cash'), sum(o.total), bold: true, color: Brand.red),
           if (o.bonusEarned > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [const Icon(Icons.workspace_premium_rounded, color: Brand.gold, size: 18), const SizedBox(width: 6), Text(tr('bonus_got', {'sum': sum(o.bonusEarned)}), style: const TextStyle(color: Brand.gold, fontWeight: FontWeight.w700))])),
         ]),
       ),
@@ -289,7 +326,7 @@ class _OrderPageState extends State<OrderPage> {
       ],
       const SizedBox(height: 18),
       if (!o.active) BusyButton(label: tr('order_again'), icon: Icons.replay_rounded, onPressed: _again),
-      if (o.status == 'new') BusyButton(label: tr('cancel_order'), outlined: true, color: Brand.red, onPressed: _cancel),
+      if (o.status == 'new' || o.status == 'awaiting_payment') BusyButton(label: tr('cancel_order'), outlined: true, color: Brand.red, onPressed: _cancel),
       const SizedBox(height: 10),
       Row(children: [
         Expanded(child: OutlinedButton.icon(onPressed: () async { if (await requireSignIn(context) && mounted) await push(context, const ChatPage()); }, icon: const Icon(Icons.chat_bubble_rounded, size: 18), label: Text(tr('nav_chat')))),
@@ -339,7 +376,29 @@ class _Courier extends StatelessWidget {
       );
 }
 
-/// Taksometr mijozda ham jonli: haq, masofa, tezlik, qolgan yo'l.
+/// Karta to'lovi kutilayotgan buyurtma: restoran uni to'lovdan keyin ko'radi.
+class _PayCard extends StatelessWidget {
+  const _PayCard(this.o, {required this.onPay});
+  final Order o;
+  final Future<void> Function() onPay;
+  @override
+  Widget build(BuildContext context) => SuzaniBackground(
+        radius: BorderRadius.circular(26),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [const SvgIcon('card', color: Brand.cream, size: 28), const SizedBox(width: 12), Expanded(child: Text(tr('pay_card'), style: const TextStyle(color: Brand.cream, fontWeight: FontWeight.w700))), Text(sum(o.total), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800))]),
+            const SizedBox(height: 12),
+            Text(tr('pay_card_wait'), style: TextStyle(color: Brand.cream.withValues(alpha: .8), height: 1.4)),
+            if (session.config?.cardTest == true) Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('pay_test'), style: const TextStyle(color: Color(0xFFFFC470), fontWeight: FontWeight.w700))),
+            const SizedBox(height: 16),
+            BusyButton(label: tr('pay_now_card'), color: Brand.green, onPressed: onPay),
+          ]),
+        ),
+      );
+}
+
+/// Kuryer harakati jonli: masofa, tezlik, qolgan yo'l. Narx qat'iy, shuning uchun u o'zgarmaydi.
 class _LiveMeter extends StatelessWidget {
   const _LiveMeter(this.o, this.m);
   final Order o;
@@ -355,13 +414,13 @@ class _LiveMeter extends StatelessWidget {
         child: Column(children: [
           Row(children: [
             const Icon(Icons.speed_rounded, color: Brand.cream, size: 18), const SizedBox(width: 8),
-            Expanded(child: Text(tr(arrived ? 'meter_waiting_now' : 'taximeter'), style: const TextStyle(color: Brand.cream, fontWeight: FontWeight.w700))),
-            CountUp(m.fee, format: sum, duration: const Duration(milliseconds: 900), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+            Expanded(child: Text(tr(arrived ? 'courier_waits' : 'live_trip'), style: const TextStyle(color: Brand.cream, fontWeight: FontWeight.w700))),
+            Text(sum(o.customerFee), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
           ]),
           const SizedBox(height: 12),
-          ClipRRect(borderRadius: BorderRadius.circular(5), child: TweenAnimationBuilder<double>(tween: Tween(end: (m.distanceFare / (m.maxFee == 0 ? 1 : m.maxFee)).clamp(0, 1)), duration: const Duration(milliseconds: 900), builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 7, color: const Color(0xFFF3C35B), backgroundColor: Colors.white.withValues(alpha: .16)))),
+          ClipRRect(borderRadius: BorderRadius.circular(5), child: TweenAnimationBuilder<double>(tween: Tween(end: arrived ? 1.0 : (m.distanceM / (m.distanceM + (m.remainingM ?? o.estDistanceM) + 1)).clamp(0.0, 1.0)), duration: const Duration(milliseconds: 900), builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 7, color: const Color(0xFFF3C35B), backgroundColor: Colors.white.withValues(alpha: .16)))),
           const SizedBox(height: 6),
-          Align(alignment: Alignment.centerRight, child: Text(tr(m.capped ? 'meter_capped_short' : 'meter_max_n', {'sum': sum(m.maxFee)}), style: TextStyle(color: Brand.cream.withValues(alpha: .75), fontSize: 12))),
+          Align(alignment: Alignment.centerRight, child: Text(tr('fixed_price_short'), style: TextStyle(color: Brand.cream.withValues(alpha: .75), fontSize: 12))),
           const SizedBox(height: 12),
           Row(children: [
             cell('${km(m.distanceM)} km', tr('driven')),

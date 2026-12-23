@@ -8,9 +8,10 @@ class HistoryPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         body: Loader<Json>(
           live: session.live,
-          reloadOn: const {'order'},
+          reloadOn: const {'order', 'balance'},
           load: () async => await api.get('/courier/history') as Json,
           builder: (context, data, reload) {
+            final balance = data['balance'] as int? ?? 0, ledger = (data['ledger'] as List? ?? const []).cast<Json>();
             final s = data['sums'] as Json, all = data['all'] as Json;
             final days = (data['days'] as List).cast<Json>();
             final orders = (data['orders'] as List).cast<Json>().map(Order.new).toList();
@@ -43,6 +44,19 @@ class HistoryPage extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Panel(
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _LedgerPage(balance, ledger))),
+                      child: Row(children: [
+                        Container(width: 48, height: 48, decoration: BoxDecoration(color: (balance < 0 ? Brand.red : Brand.green).withValues(alpha: .12), borderRadius: BorderRadius.circular(16)), child: Center(child: SvgIcon('wallet', color: balance < 0 ? Brand.red : Brand.green, size: 26))),
+                        const SizedBox(width: 14),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(tr(balance == 0 ? 'settled' : balance > 0 ? 'restaurant_owes_you' : 'you_owe_restaurant'), style: const TextStyle(color: Brand.muted, fontSize: 13)),
+                          Text(sum(balance.abs()), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: balance == 0 ? Brand.ink : balance > 0 ? Brand.green : Brand.red)),
+                        ])),
+                        const Icon(Icons.chevron_right_rounded, color: Brand.muted),
+                      ]),
+                    ),
+                    const SizedBox(height: 12),
                     Panel(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Row(children: [Expanded(child: Text(tr('last_14_days'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5))), DeltaText(now: week, before: before)]),
@@ -90,5 +104,21 @@ class HistoryPage extends StatelessWidget {
             );
           },
         ),
+      );
+}
+
+/// Kuryerning hisob daftari: har bir so'm qayerdan kelgani ko'rinadi.
+class _LedgerPage extends StatelessWidget {
+  const _LedgerPage(this.balance, this.list);
+  final int balance;
+  final List<Json> list;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tr('ledger'))),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Notice(tr('balance_how'), icon: Icons.info_outline_rounded, color: Brand.blue),
+          const SizedBox(height: 14),
+          if (list.isEmpty) Empty(icon: Icons.receipt_long_rounded, title: tr('ledger_empty')) else Panel(child: Column(children: [for (final (i, l) in list.indexed) ...[if (i > 0) const Divider(height: 20), LedgerRow(l)]])),
+        ]),
       );
 }

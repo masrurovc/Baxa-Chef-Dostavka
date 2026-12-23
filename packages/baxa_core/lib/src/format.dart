@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// Barcha vaqtlar Toshkent vaqtida (UTC+5) ko'rsatiladi, telefon qaysi mintaqada bo'lishidan qat'i nazar.
 const _tashkent = Duration(hours: 5);
 
@@ -36,3 +38,12 @@ String compact(num n, String thousand, String million) => n >= 1000000
     : n >= 10000 ? '${(n / 1000).round()}\u00A0$thousand' : digits(n);
 
 String mmss(Duration d) => '${pad2(d.inMinutes)}:${pad2(d.inSeconds % 60)}';
+
+String newUuid() {
+  final r = Random.secure();
+  final b = List.generate(16, (_) => r.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+}

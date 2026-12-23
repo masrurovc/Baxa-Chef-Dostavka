@@ -25,7 +25,7 @@ class ChatsPage extends StatelessWidget {
                     return ListTile(
                       leading: CircleAvatar(backgroundColor: Brand.sand, foregroundColor: Brand.maroon, child: Text((c['name'] as String).characters.first.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800))),
                       title: Text(c['name'] as String, style: TextStyle(fontWeight: unread > 0 ? FontWeight.w800 : FontWeight.w600)),
-                      subtitle: Text('${c['from_staff'] == true ? '✓ ' : ''}${c['text']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Row(children: [if (c['from_staff'] == true) const Padding(padding: EdgeInsets.only(right: 5), child: SvgIcon('check', size: 14, color: Brand.green)), Expanded(child: Text(c['text'] as String, maxLines: 1, overflow: TextOverflow.ellipsis))]),
                       trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                         Text(dateTimeText(DateTime.parse(c['created_at'] as String)), style: const TextStyle(color: Brand.muted, fontSize: 12)),
                         if (unread > 0) Badge(label: Text('$unread')),

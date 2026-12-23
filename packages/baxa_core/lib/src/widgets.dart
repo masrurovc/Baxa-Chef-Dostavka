@@ -288,7 +288,7 @@ class Notice extends StatelessWidget {
 }
 
 Color statusColor(String status) => switch (status) {
-      'new' || 'requested' => Brand.flame,
+      'new' || 'requested' || 'awaiting_payment' => Brand.flame,
       'preparing' => Brand.amber,
       'ready' || 'completed' || 'confirmed' || 'arrived' => Brand.green,
       'on_way' => Brand.blue,
@@ -580,3 +580,31 @@ class SaveBar extends StatelessWidget {
         ),
       );
 }
+
+/// Hisob daftarining bitta qatori: kuryerda ham, restoranda ham bir xil ko'rinadi.
+class LedgerRow extends StatelessWidget {
+  const LedgerRow(this.l, {super.key, this.onOrder});
+  final Json l;
+  final VoidCallback? onOrder;
+  @override
+  Widget build(BuildContext context) {
+    final amount = l['amount'] as int, order = l['order_number'];
+    final row = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text([tr('entry_${l['kind']}'), if (order != null) '№$order'].join(' '), style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text([dateTimeText(DateTime.parse(l['created_at'] as String)), if (l['actor'] != null) l['actor']].join(' · '), style: const TextStyle(color: Brand.muted, fontSize: 12.5)),
+          if (l['note'] != '') Text(l['note'] as String, style: const TextStyle(fontSize: 13.5, height: 1.35)),
+        ]),
+      ),
+      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text(signed(amount), style: TextStyle(fontWeight: FontWeight.w800, color: amount > 0 ? Brand.green : Brand.red, fontFeatures: const [FontFeature.tabularFigures()])),
+        Text(tr('balance_n', {'sum': digits(l['balance'] as int)}), style: const TextStyle(color: Brand.muted, fontSize: 12)),
+      ]),
+    ]);
+    return onOrder == null ? row : InkWell(onTap: onOrder, child: row);
+  }
+}
+
+/// Qoldiq va farqlar uchun: +9 000 so'm yoki −4 000 so'm.
+String signed(num n) => n == 0 ? sum(0) : '${n > 0 ? '+' : '−'}${sum(n.abs())}';

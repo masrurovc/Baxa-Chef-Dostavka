@@ -75,7 +75,7 @@ class ProfilePage extends StatelessWidget {
                       ),
                       ExpansionTile(
                         shape: const Border(), leading: const Icon(Icons.speed_rounded, color: Brand.red), title: Text(tr('delivery_price'), style: const TextStyle(fontWeight: FontWeight.w600)), childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                        children: [Pair(tr('tariff_base', {'km': c.tariff.baseKm}), sum(c.tariff.baseFare)), Pair(tr('tariff_km'), sum(c.tariff.perKm)), Pair(tr('tariff_wait', {'n': c.tariff.waitFreeMin}), sum(c.tariff.waitPerMin))],
+                        children: [Pair(tr('tariff_base', {'km': c.tariff.baseKm}), sum(c.tariff.baseFare)), Pair(tr('tariff_km'), sum(c.tariff.perKm))],
                       ),
                     ]),
                   ],

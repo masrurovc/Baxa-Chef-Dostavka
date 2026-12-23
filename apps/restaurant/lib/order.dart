@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:baxa_core/baxa_core.dart';
 
 import 'chats.dart';
+import 'finance.dart';
 import 'store.dart';
 
 /// Buyurtma tafsiloti va shu bosqichdagi amallar.
@@ -68,6 +69,7 @@ class _OrderPageState extends State<OrderPage> {
       appBar: AppBar(
         title: Text(tr('order_n', {'n': o.number})),
         actions: [
+          if (isOwner && o.byCard && {'completed', 'failed', 'no_show'}.contains(o.status) && o.total > o.refunded + o.refunding) TextButton(onPressed: () => _refund(o), child: Text(tr('refund_card'), style: const TextStyle(color: Brand.cream))),
           if ({'preparing', 'ready'}.contains(o.status) && o.courierState != 'paid')
             PopupMenuButton<String>(
               onSelected: (v) => v == 'cancel' ? _cancel() : _assign(o),
@@ -112,7 +114,7 @@ class _OrderPageState extends State<OrderPage> {
       Row(children: [StatusChip(o.status), const SizedBox(width: 10), Expanded(child: Text(o.isPickup ? tr('pickup') : tr('delivery'), style: const TextStyle(fontWeight: FontWeight.w700))), Text(dateTimeText(o.createdAt), style: const TextStyle(color: Brand.muted))]),
       if (o.callHints.isNotEmpty) ...[
         const SizedBox(height: 14),
-        Notice('${tr(o.isPickup ? 'call_must' : 'call_advised')}\n${o.callHints.map((h) => '• ${tr('hint_$h')}').join('\n')}', icon: Icons.call_rounded),
+        Notice('${tr(o.isPickup ? 'call_must' : 'call_advised')}\n${o.callHints.map((h) => '– ${tr('hint_$h')}').join('\n')}', icon: Icons.call_rounded),
       ],
       if (o.review != null) ...[const SizedBox(height: 14), Panel(child: Row(children: [Expanded(child: Text((o.review!['comment'] as String).isEmpty ? tr('reviews') : '“${o.review!['comment']}”')), Stars(o.review!['rating'] as int)]))],
       if (dispute != null) ...[const SizedBox(height: 14), _Dispute(dispute)],
@@ -124,9 +126,13 @@ class _OrderPageState extends State<OrderPage> {
           const Divider(height: 24),
           if (o.discount > 0) Pair('${tr('discount')} ${o.promoCode ?? ''}', '−${sum(o.discount)}', color: Brand.green),
           if (o.bonusUsed > 0) Pair(tr('bonus'), '−${sum(o.bonusUsed)}', color: Brand.gold),
-          Pair(tr(o.isPickup ? 'take_from_customer' : 'take_from_courier'), sum(o.foodTotal), bold: true, color: Brand.red),
-          if (!o.isPickup) Pair(tr('delivery_to_courier'), '${o.deliveryFee == null ? '≈ ' : ''}${sum(o.fee)}'),
-          if (o.changeFrom != null) Pair(tr('change_from_short'), sum(o.changeFrom!)),
+          if (!o.isPickup) Pair(tr('customer_pays_delivery'), sum(o.customerFee)),
+          if (o.byCard)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [const SvgIcon('card', color: Brand.blue), const SizedBox(width: 8), Expanded(child: Text(tr('paid_by_card'), style: const TextStyle(color: Brand.blue, fontWeight: FontWeight.w800))), Text(sum(o.total), style: const TextStyle(color: Brand.blue, fontSize: 17, fontWeight: FontWeight.w800))]))
+          else
+            Pair(tr(o.isPickup ? 'take_from_customer' : 'take_from_courier'), sum(o.foodTotal), bold: true, color: Brand.red),
+          if (o.refunded + o.refunding > 0) Pair(tr(o.refunding > 0 ? 'refund_pending_short' : 'refunded_short'), '−${sum(o.refunded + o.refunding)}', color: Brand.amber),
+          if (o.changeFrom != null && !o.byCard) Pair(tr('change_from_short'), sum(o.changeFrom!)),
         ]),
       ),
       const SizedBox(height: 14),
@@ -186,10 +192,17 @@ class _OrderPageState extends State<OrderPage> {
           const SizedBox(height: 14),
           Panel(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr('taximeter'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              Row(children: [
+                Expanded(child: Text(tr('taximeter'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                TextButton.icon(onPressed: () => push(context, TaximeterLogPage(o)), icon: const SvgIcon('log', size: 18, color: Brand.red), label: Text(tr('taximeter_log'))),
+              ]),
               const SizedBox(height: 6),
               Pair(tr('meter_distance', {'km': km(o.meter!.distanceM)}), sum(o.meter!.distanceFare)),
-              Pair(tr('meter_waiting', {'n': o.meter!.waitingMin}), sum(o.meter!.waitingFare)),
+              if (o.meter!.waitingFare > 0) Pair(tr('meter_waiting', {'n': o.meter!.waitingMin}), sum(o.meter!.waitingFare)),
+              for (final b in o.courierBonuses) Pair('${tr('bonus')}: ${b['name']}', sum(b['amount'] as int)),
+              Pair(tr('courier_fee'), sum(o.fee), bold: true),
+              Pair(tr(o.customerFee < o.fee ? 'restaurant_adds' : 'restaurant_keeps'), signed(o.customerFee - o.fee), color: o.customerFee < o.fee ? Brand.red : Brand.green),
+              const Divider(height: 18),
               Pair(tr('meter_estimated'), '${km(o.estDistanceM)} km · ${sum(o.estFee)}'),
               Pair(tr('speed'), '${o.meter!.speed} km/h'),
               Pair(tr('max_speed'), '${o.meter!.maxSpeed} km/h', color: o.meter!.overspeed > 0 ? Brand.red : null),
@@ -224,12 +237,12 @@ class _OrderPageState extends State<OrderPage> {
                 if (await confirm(context, tr('did_not_come_q'), danger: true)) await _act('pickup', {'came': false});
               })),
               const SizedBox(width: 12),
-              Expanded(flex: 2, child: BusyButton(key: const ValueKey('came'), label: tr('paid_and_given'), icon: Icons.payments_rounded, color: Brand.green, onPressed: () => _act('pickup', {'came': true}))),
+              Expanded(flex: 2, child: BusyButton(key: const ValueKey('came'), label: tr(o.byCard ? 'given' : 'paid_and_given'), icon: o.byCard ? Icons.check_circle_rounded : Icons.payments_rounded, color: Brand.green, onPressed: () => _act('pickup', {'came': true}))),
             ]),
           ],
         'ready' when o.courierState == 'at_restaurant' => [
-            BusyButton(key: const ValueKey('handover'), label: tr('handover', {'sum': sum(o.foodTotal)}), icon: Icons.payments_rounded, color: Brand.green, onPressed: () async {
-              if (await confirm(context, tr('handover_q', {'sum': sum(o.foodTotal), 'name': o.courier?['name']}), yes: tr('handover_yes'))) await _act('handover');
+            BusyButton(key: const ValueKey('handover'), label: o.byCard ? tr('handover_card') : tr('handover', {'sum': sum(o.foodTotal)}), icon: o.byCard ? Icons.shopping_bag_rounded : Icons.payments_rounded, color: Brand.green, onPressed: () async {
+              if (await confirm(context, o.byCard ? tr('handover_card_q', {'name': o.courier?['name']}) : tr('handover_q', {'sum': sum(o.foodTotal), 'name': o.courier?['name']}), yes: tr(o.byCard ? 'confirm' : 'handover_yes'))) await _act('handover');
             }),
           ],
         'ready' when o.courierState == 'searching' => [BusyButton(key: const ValueKey('assign'), label: tr('assign_courier'), icon: Icons.person_add_alt_rounded, outlined: true, onPressed: () => _assign(o))],
@@ -237,6 +250,14 @@ class _OrderPageState extends State<OrderPage> {
         'disputed' => [Notice(tr('owner_resolves'))],
         _ => const [],
       };
+
+  /// Kartaga qaytarish. Kalit oyna ochilganda yaratiladi: takror yuborilsa ham pul bir marta qaytadi.
+  Future<void> _refund(Order o) async {
+    final key = newUuid(), left = o.total - o.refunded - o.refunding;
+    final text = await askText(context, tr('refund_card_q', {'sum': sum(left)}), initial: digits(left), keyboard: TextInputType.number);
+    final amount = int.tryParse((text ?? '').replaceAll(RegExp(r'\D'), '')) ?? 0;
+    if (amount > 0) await guard(() => _act('refund', {'amount': amount, 'client_key': key}));
+  }
 
   Future<void> _accept(Order o) async {
     final r = await showDialog<(int, bool)>(context: context, builder: (_) => _AcceptDialog(o));
@@ -361,11 +382,13 @@ class _ResolveDialog extends StatefulWidget {
 
 class _ResolveDialogState extends State<_ResolveDialog> {
   String _decision = 'refund';
-  late final _amount = TextEditingController(text: '${widget.o.foodTotal}');
+  late final _amount = TextEditingController(text: '${widget.o.payRestaurant + widget.o.fee}');
+  final _back = TextEditingController(text: '0');
   final _note = TextEditingController();
   @override
   void dispose() {
     _amount.dispose();
+    _back.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -375,14 +398,16 @@ class _ResolveDialogState extends State<_ResolveDialog> {
         title: Text(tr('resolve_dispute')),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Pair(tr('courier_paid'), sum(widget.o.foodTotal)),
-            Pair(tr('delivery_fee_sum'), sum(widget.o.fee)),
+            Pair(tr('courier_paid'), sum(widget.o.payRestaurant)),
+            Pair(tr('courier_fee'), sum(widget.o.fee)),
+            if (widget.o.byCard) Pair(tr('paid_by_card'), sum(widget.o.total)),
             RadioGroup<String>(
               groupValue: _decision,
               onChanged: (v) => setState(() => _decision = v!),
               child: Column(children: [for (final d in ['refund', 'no_refund', 'delivered']) RadioListTile(value: d, contentPadding: EdgeInsets.zero, title: Text(tr('decision_$d')), subtitle: Text(tr('decision_${d}_text')))]),
             ),
             if (_decision == 'refund') TextField(controller: _amount, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('refund_amount'))),
+            if (_decision != 'delivered' && widget.o.byCard) Padding(padding: const EdgeInsets.only(top: 10), child: TextField(controller: _back, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('refund_customer')))),
             const SizedBox(height: 10),
             TextField(controller: _note, maxLength: 500, decoration: InputDecoration(labelText: tr('note_for_courier'), counterText: '')),
           ]),
@@ -391,7 +416,7 @@ class _ResolveDialogState extends State<_ResolveDialog> {
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel'))),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
-            onPressed: () => Navigator.pop(context, <String, dynamic>{'decision': _decision, 'refund_amount': int.tryParse(_amount.text.replaceAll(RegExp(r'\D'), '')) ?? 0, 'note': _note.text.trim()}),
+            onPressed: () => Navigator.pop(context, <String, dynamic>{'decision': _decision, 'refund_amount': int.tryParse(_amount.text.replaceAll(RegExp(r'\D'), '')) ?? 0, 'customer_refund': widget.o.byCard && _decision != 'delivered' ? int.tryParse(_back.text.replaceAll(RegExp(r'\D'), '')) ?? 0 : 0, 'note': _note.text.trim()}),
             child: Text(tr('confirm')),
           ),
         ],

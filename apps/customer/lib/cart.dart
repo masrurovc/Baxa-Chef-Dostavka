@@ -23,6 +23,7 @@ class _CartPageState extends State<CartPage> {
   final _comment = TextEditingController();
   int? _change;
   String _promo = '';
+  bool _card = false;
   bool _useBonus = false;
   Json? _quote;
   ApiException? _quoteError;
@@ -110,10 +111,10 @@ class _CartPageState extends State<CartPage> {
     }
     final q = _quote;
     if (q == null) return _requote();
-    final a = address.value;
+    final a = address.value, card = _card && q['card'] == true;
     try {
       final o = Order(await api.post('/orders', {
-        'client_key': cart.orderKey, 'type': _type, 'items': _items, 'comment': _comment.text.trim(), 'change_from': _type == 'delivery' ? _change : null,
+        'client_key': cart.orderKey, 'type': _type, 'items': _items, 'comment': _comment.text.trim(), 'change_from': _type == 'delivery' && !card ? _change : null, 'payment_method': card ? 'card' : 'cash', 'expected_total': q['total'],
         'expected_items_total': q['items_total'], 'expected_food_total': q['food_total'], 'promo_code': _promo, 'use_bonus': _useBonus,
         if (_type == 'delivery') ...{'address': a!['address'], 'address_details': a['details'], 'lat': a['lat'], 'lng': a['lng']},
       }) as Json);
@@ -123,8 +124,9 @@ class _CartPageState extends State<CartPage> {
       setState(() { _promo = ''; _useBonus = false; _change = null; _quote = null; });
       unawaited(session.refreshMe());
       tab.value = 0;
-      await showDialog<void>(context: context, barrierColor: Brand.maroon, builder: (_) => const _Placed());
-      if (mounted) await push(context, OrderPage(id: o.id));
+      // Kartada bayram pul tushgandan keyin, buyurtma sahifasida to'lov ochiladi
+      if (o.status != 'awaiting_payment') await showDialog<void>(context: context, barrierColor: Brand.maroon, builder: (_) => const _Placed());
+      if (mounted) await push(context, OrderPage(id: o.id, pay: o.status == 'awaiting_payment'));
     } on ApiException catch (e) {
       if (e.code == 'price_changed' || e.code == 'item_unavailable') {
         await loadMenu();
@@ -186,11 +188,13 @@ class _CartPageState extends State<CartPage> {
                       ],
                       const SizedBox(height: 10),
                       TextField(controller: _comment, maxLength: 500, minLines: 1, maxLines: 3, decoration: InputDecoration(hintText: tr('order_comment'), prefixIcon: const Icon(Icons.edit_note_rounded, color: Brand.red), counterText: '', border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: const BorderSide(color: Brand.line)))),
-                      if (delivery && q != null) ...[const SizedBox(height: 18), _Change(total: q['total'] as int, value: _change, onChanged: (v) => setState(() => _change = v))],
+                      const SizedBox(height: 18),
+                      _PayMethod(card: _card && session.config?.card == true, enabled: session.config?.card ?? false, onChanged: (v) => setState(() => _card = v)),
+                      if (delivery && q != null && !(_card && q['card'] == true)) ...[const SizedBox(height: 18), _Change(total: q['total'] as int, value: _change, onChanged: (v) => setState(() => _change = v))],
                       const SizedBox(height: 18),
                       _Receipt(q, itemsTotal: itemsTotal, delivery: delivery),
                       const SizedBox(height: 14),
-                      Row(children: [const Icon(Icons.payments_rounded, color: Brand.green, size: 20), const SizedBox(width: 10), Expanded(child: Text(tr(delivery ? 'cash_courier' : 'cash_pickup'), style: const TextStyle(color: Brand.green, fontWeight: FontWeight.w600, height: 1.35)))]),
+                      Row(children: [SvgIcon(_card ? 'card' : 'cash', color: Brand.green), const SizedBox(width: 10), Expanded(child: Text(tr(_card ? 'card_note' : delivery ? 'cash_courier' : 'cash_pickup'), style: const TextStyle(color: Brand.green, fontWeight: FontWeight.w600, height: 1.35)))]),
                       if (q?['far'] == true) Padding(padding: const EdgeInsets.only(top: 12), child: Notice(tr('far_note'), icon: Icons.route_rounded)),
                       if (!open) Padding(padding: const EdgeInsets.only(top: 12), child: Notice(closedText(session.config), icon: Icons.schedule_rounded, color: Brand.red)),
                       if (broken) Padding(padding: const EdgeInsets.only(top: 12), child: Notice(tr('remove_unavailable'), color: Brand.red)),
@@ -206,7 +210,7 @@ class _CartPageState extends State<CartPage> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 688),
                     child: BusyButton(
-                      label: !session.signedIn ? tr('sign_in_and_order') : delivery && a == null ? tr('choose_address') : q == null ? tr('calculating') : '${tr('place_order')} · ${delivery ? '≈ ' : ''}${sum(q['total'] as int)}',
+                      label: !session.signedIn ? tr('sign_in_and_order') : delivery && a == null ? tr('choose_address') : q == null ? tr('calculating') : '${tr(_card ? 'pay_and_order' : 'place_order')} · ${sum(q['total'] as int)}',
                       onPressed: broken || !open || left > 0 || (session.signedIn && q == null && !(delivery && a == null)) ? null : _submit,
                     ),
                   ),
@@ -424,6 +428,41 @@ class _Change extends StatelessWidget {
   }
 }
 
+/// To'lov usuli. Bank hali ulanmagan bo'lsa, karta "tez orada" deb turadi va bosilmaydi.
+class _PayMethod extends StatelessWidget {
+  const _PayMethod({required this.card, required this.enabled, required this.onChanged});
+  final bool card;
+  final bool enabled;
+  final void Function(bool) onChanged;
+  @override
+  Widget build(BuildContext context) {
+    Widget tile(String icon, String title, String text, bool on, VoidCallback? tap) => Expanded(
+          child: Pressable(
+            label: title, onTap: tap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220), height: 112, padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: on ? Colors.white : tap == null ? const Color(0xFFF3EBD9) : Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: on ? Brand.red : Brand.line, width: on ? 2 : 1), boxShadow: on ? softShadow : null),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [SvgIcon(icon, size: 28, color: on ? Brand.red : Brand.muted), const Spacer(), if (on) Container(width: 22, height: 22, decoration: const BoxDecoration(color: Brand.red, shape: BoxShape.circle), child: const Center(child: SvgIcon('check', size: 15, color: Colors.white)))]),
+                const Spacer(),
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: tap == null ? Brand.muted : Brand.ink)),
+                Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.muted, fontSize: 12.5)),
+              ]),
+            ),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(tr('payment_method'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+      const SizedBox(height: 10),
+      Row(children: [
+        tile('cash', tr('pay_cash'), tr('pay_cash_text'), !card, () => onChanged(false)),
+        const SizedBox(width: 10),
+        tile('card', tr('pay_card'), tr(enabled ? 'pay_card_text' : 'soon'), card, enabled ? () => onChanged(true) : null),
+      ]),
+    ]);
+  }
+}
+
 /// Yakuniy hisob chek ko'rinishida.
 class _Receipt extends StatelessWidget {
   const _Receipt(this.q, {required this.itemsTotal, required this.delivery});
@@ -443,11 +482,11 @@ class _Receipt extends StatelessWidget {
             Pair(tr('items_total'), sum(itemsTotal)),
             if (q != null && (q['discount'] as int) > 0) Pair(tr('discount'), '−${sum(q['discount'] as int)}', color: Brand.green),
             if (q != null && (q['bonus_used'] as int) > 0) Pair(tr('bonus'), '−${sum(q['bonus_used'] as int)}', color: Brand.gold),
-            if (delivery && q != null) Pair(tr('delivery_estimate', {'km': km(q['est_distance_m'] as int)}), '≈ ${sum(q['est_fee'] as int)}'),
+            if (delivery && q != null) Pair(tr('delivery_estimate', {'km': km(q['est_distance_m'] as int)}), sum(q['customer_fee'] as int)),
             const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: _Dashes()),
-            Row(children: [Expanded(child: Text(tr('total'), style: display(24))), if (delivery && q != null) const Text('≈ ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), CountUp(q?['total'] as int? ?? itemsTotal, format: sum, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: Brand.red))]),
+            Row(children: [Expanded(child: Text(tr('total'), style: display(24))), CountUp(q?['total'] as int? ?? itemsTotal, format: sum, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: Brand.red))]),
             if (q != null && (q['bonus_earn'] as int) > 0) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [const Icon(Icons.workspace_premium_rounded, color: Brand.gold, size: 18), const SizedBox(width: 6), Expanded(child: Text(tr('bonus_will', {'sum': sum(q['bonus_earn'] as int)}), style: const TextStyle(color: Brand.gold, fontWeight: FontWeight.w700, fontSize: 13)))])),
-            if (delivery && q != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(tr('meter_explain', {'max': sum(q['max_fee'] as int), 'free': Tariff(q['tariff'] as Json).waitFreeMin}), style: const TextStyle(color: Brand.muted, fontSize: 12.5, height: 1.4))),
+            if (delivery && q != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(tr('fixed_price_note'), style: const TextStyle(color: Brand.muted, fontSize: 12.5, height: 1.4))),
           ]),
         ),
       ),

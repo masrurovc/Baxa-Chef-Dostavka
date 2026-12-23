@@ -164,7 +164,7 @@ class Cart extends ChangeNotifier {
   int get total => lines.fold(0, (s, l) => s + l.unitPrice * l.qty);
 
   /// Bitta savat uchun bitta kalit: internet uzilib qayta yuborilsa ham ikkinchi buyurtma ochilmaydi.
-  String get orderKey => _key ??= _uuid();
+  String get orderKey => _key ??= newUuid();
 
   void _changed() {
     _key = null;
@@ -173,14 +173,6 @@ class Cart extends ChangeNotifier {
   }
 }
 
-String _uuid() {
-  final r = Random.secure();
-  final b = List.generate(16, (_) => r.nextInt(256));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-}
 
 Future<T?> push<T>(BuildContext context, Widget page) => Navigator.of(context).push<T>(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 360),

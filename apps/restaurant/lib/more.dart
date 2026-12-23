@@ -1,5 +1,6 @@
 import 'package:baxa_core/baxa_core.dart';
 
+import 'finance.dart';
 import 'live.dart';
 import 'marketing.dart';
 import 'people.dart';
@@ -15,6 +16,7 @@ class MorePage extends StatelessWidget {
     final links = [
       if (!isCook) ('live_map', Icons.radar_rounded, const LivePage()),
       if (isOwner) ('report', Icons.insights_rounded, const ReportPage()),
+      if (isOwner) ('finance', Icons.account_balance_wallet_rounded, const FinancePage()),
       if (isOwner) ('marketing', Icons.local_offer_rounded, const MarketingPage()),
       if (!isCook) ('reviews', Icons.star_rounded, const ReviewsPage()),
       if (!isCook) ('couriers', Icons.delivery_dining_rounded, const CouriersPage()),

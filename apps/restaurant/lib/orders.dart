@@ -115,7 +115,9 @@ class OrderCard extends StatelessWidget {
         Text(o.items.map((i) => '${i.qty}× ${i.name}').join(', '), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.35)),
         const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: Text(sum(o.foodTotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+          Text(sum(o.foodTotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          const SizedBox(width: 8),
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: SvgIcon(o.byCard ? 'card' : 'cash', size: 19, color: o.byCard ? Brand.blue : Brand.muted))),
           if (o.status == 'on_way' && o.meter?.etaS != null) Text(etaText(o.meter!.etaS!), style: const TextStyle(color: Brand.blue, fontWeight: FontWeight.w800)),
           if (o.status == 'preparing' && o.prepMinutes != null) Text(hhmm(o.acceptedAt!.add(Duration(minutes: o.prepMinutes!))), style: const TextStyle(color: Brand.amber, fontWeight: FontWeight.w800)),
         ]),

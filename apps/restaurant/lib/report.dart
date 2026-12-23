@@ -142,7 +142,12 @@ class _ReportPageState extends State<ReportPage> {
           Pair(tr('revenue_net'), sum(n('revenue')), bold: true),
           const SizedBox(height: 8),
           Pair(tr('bonus_given_total'), sum(n('bonus_earned'))),
-          Pair(tr('courier_income'), sum(n('delivery_fees'))),
+          const Divider(height: 18),
+          Pair(tr('customers_paid_delivery'), sum(n('customer_fees'))),
+          Pair(tr('couriers_earned'), sum(n('delivery_fees'))),
+          Pair(tr('delivery_income'), '+${sum(n('delivery_income'))}', color: Brand.green),
+          Pair(tr('subsidy'), '−${sum(n('subsidy'))}', color: n('subsidy') > 0 ? Brand.red : null),
+          if (n('card_orders') > 0) Pair(tr('card_orders_n', {'n': n('card_orders')}), sum(n('card_sum'))),
           Pair(tr('refunds'), sum(n('refunds')), color: n('refunds') > 0 ? Brand.red : null),
         ]),
       ),
@@ -163,7 +168,7 @@ class _ReportPageState extends State<ReportPage> {
           child: Column(children: [
             RankBars(format: (v) => tr('n_orders', {'n': digits(v)}), color: chartColors[1], rows: [for (final c in couriers) (name: c['name'] as String, note: sum(c['fees'] as num), value: c['orders'] as num)]),
             const SizedBox(height: 10),
-            _Table(head: [tr('courier'), 'km', tr('avg_trip'), tr('rating'), tr('max_speed')], rows: [for (final c in couriers) [c['name'] as String, '${c['km']}', '${c['trip_min'] ?? '–'}', '${c['rating'] ?? '–'}', '${c['max_speed']}${(c['overspeed_trips'] as int) > 0 ? ' ⚠' : ''}']]),
+            _Table(head: [tr('courier'), 'km', tr('avg_trip'), tr('rating'), tr('max_speed')], rows: [for (final c in couriers) [c['name'] as String, '${c['km']}', '${c['trip_min'] ?? '–'}', '${c['rating'] ?? '–'}', (c['overspeed_trips'] as int) > 0 ? Row(mainAxisAlignment: MainAxisAlignment.end, children: [const SvgIcon('warning', size: 15, color: Brand.red), Text(' ${c['max_speed']}', style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w700))]) : '${c['max_speed']}']]),
           ]),
         ),
       ],
@@ -190,7 +195,9 @@ class _Section extends StatelessWidget {
 class _Table extends StatelessWidget {
   const _Table({required this.head, required this.rows});
   final List<String> head;
-  final List<List<String>> rows;
+
+  /// Katak: matn yoki tayyor vidjet.
+  final List<List<Object>> rows;
   @override
   Widget build(BuildContext context) => Table(
         columnWidths: const {0: FlexColumnWidth(1.7)}, defaultVerticalAlignment: TableCellVerticalAlignment.middle, border: const TableBorder(horizontalInside: BorderSide(color: Brand.line)),
@@ -198,7 +205,7 @@ class _Table extends StatelessWidget {
           for (final (i, r) in [head, ...rows].indexed)
             TableRow(children: [
               for (final (k, c) in r.indexed)
-                Padding(padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3), child: Text(c, textAlign: k == 0 ? TextAlign.start : TextAlign.end, style: TextStyle(fontSize: i == 0 ? 12 : 14, color: i == 0 ? Brand.muted : Brand.ink, fontWeight: i == 0 || k > 0 ? FontWeight.w600 : FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]))),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3), child: c is Widget ? c : Text('$c', textAlign: k == 0 ? TextAlign.start : TextAlign.end, style: TextStyle(fontSize: i == 0 ? 12 : 14, color: i == 0 ? Brand.muted : Brand.ink, fontWeight: i == 0 || k > 0 ? FontWeight.w600 : FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]))),
             ]),
         ],
       );

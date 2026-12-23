@@ -87,7 +87,11 @@ class ActiveOrderPage extends StatelessWidget {
                 OrderLines(o.items),
                 const Divider(height: 24),
                 if (o.discount + o.bonusUsed > 0) Pair(tr('discount'), '−${sum(o.discount + o.bonusUsed)}', color: Brand.green),
-                Pair(tr('pay_restaurant_cash'), sum(o.foodTotal), bold: beforePay),
+                if (o.byCard) Row(children: [const SvgIcon('card', color: Brand.blue), const SizedBox(width: 8), Expanded(child: Text(tr('card_no_cash'), style: const TextStyle(color: Brand.blue, fontWeight: FontWeight.w700, height: 1.3)))]) else ...[
+                  Pair(tr('pay_restaurant_cash'), sum(o.payRestaurant), bold: beforePay),
+                  Pair(tr('collect_from_customer'), sum(o.collect)),
+                ],
+                for (final b in o.courierBonuses) Pair('${tr('bonus')}: ${b['name']}', '+${sum(b['amount'] as int)}', color: Brand.gold),
                 if (!trip) Pair(tr('you_earn'), '≈ ${sum(o.estFee)}'),
                 if (o.changeFrom != null) Pair(tr('change_from_short'), sum(o.changeFrom!)),
               ]),
@@ -136,13 +140,12 @@ class StageButton extends StatelessWidget {
         ('on_way', _) => BusyButton(key: const ValueKey('arrive'), label: tr('i_arrived'), icon: Icons.flag_rounded, onPressed: () async {
             if (await confirm(context, tr('i_arrived_q'), text: tr('i_arrived_text'), yes: tr('i_arrived'))) await store.step('arrive');
           }),
-        ('arrived', _) => BusyButton(key: const ValueKey('done'), label: tr('money_received'), icon: Icons.payments_rounded, color: Brand.green, onPressed: () => _complete(context, o)),
+        ('arrived', _) => BusyButton(key: const ValueKey('done'), label: tr(o.byCard ? 'handed_over' : 'money_received'), icon: o.byCard ? Icons.check_circle_rounded : Icons.payments_rounded, color: Brand.green, onPressed: () => _complete(context, o)),
         _ => const SizedBox.shrink(),
       };
 
   Future<void> _complete(BuildContext context, Order o) async {
-    final total = o.foodTotal + (o.meter?.ticking(o.tariff!).fee ?? o.estFee);
-    if (!await confirm(context, tr('money_received_q', {'sum': sum(total)}), yes: tr('money_received'))) return;
+    if (!await confirm(context, o.byCard ? tr('handed_over_q') : tr('money_received_q', {'sum': sum(o.collect)}), yes: tr(o.byCard ? 'handed_over' : 'money_received'))) return;
     await store.step('complete');
     showMessage(tr('delivered_msg'));
   }
@@ -155,8 +158,9 @@ class _Guide extends StatelessWidget {
   Widget build(BuildContext context) {
     final (icon, title, text) = switch (o.courierState) {
       'assigned' => (Icons.storefront_rounded, tr('go_restaurant'), session.config?.address ?? ''),
-      'at_restaurant' when o.status == 'ready' => (Icons.payments_rounded, tr('pay_now', {'sum': sum(o.foodTotal)}), tr('pay_now_text')),
-      'at_restaurant' => (Icons.soup_kitchen_rounded, tr('food_cooking'), tr('prepare_cash', {'sum': sum(o.foodTotal)})),
+      'at_restaurant' when o.byCard => (o.status == 'ready' ? Icons.shopping_bag_rounded : Icons.soup_kitchen_rounded, tr(o.status == 'ready' ? 'take_order' : 'food_cooking'), tr('card_no_cash')),
+      'at_restaurant' when o.status == 'ready' => (Icons.payments_rounded, tr('pay_now', {'sum': sum(o.payRestaurant)}), tr('pay_now_text')),
+      'at_restaurant' => (Icons.soup_kitchen_rounded, tr('food_cooking'), tr('prepare_cash', {'sum': sum(o.payRestaurant)})),
       _ => (Icons.check_circle_rounded, tr('paid_ok'), tr('paid_ok_text')),
     };
     return Container(
@@ -236,7 +240,7 @@ class _TaximeterState extends State<Taximeter> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(tr('delivery_fee_sum'), style: TextStyle(color: faint, fontSize: 13)),
+                Text(tr('your_fee_sum'), style: TextStyle(color: faint, fontSize: 13)),
                 FittedBox(child: CountUp(m.fee, duration: const Duration(milliseconds: 900), style: digit.copyWith(fontSize: 50, height: 1.1, color: Colors.white))),
                 const SizedBox(height: 8),
                 ClipRRect(borderRadius: BorderRadius.circular(5), child: TweenAnimationBuilder<double>(tween: Tween(end: (m.distanceFare / (m.maxFee == 0 ? 1 : m.maxFee)).clamp(0, 1)), duration: const Duration(milliseconds: 900), builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 8, color: const Color(0xFFF3C35B), backgroundColor: Colors.white.withValues(alpha: .14)))),
@@ -258,8 +262,13 @@ class _TaximeterState extends State<Taximeter> {
           Container(
             margin: const EdgeInsets.only(top: 16), padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Brand.cream, borderRadius: BorderRadius.circular(18)),
             child: Column(children: [
-              Row(children: [Expanded(child: Text(tr('collect_from_customer'), style: const TextStyle(color: Brand.maroon, fontWeight: FontWeight.w600))), CountUp(o.foodTotal + m.fee, format: sum, style: const TextStyle(color: Brand.maroon, fontSize: 22, fontWeight: FontWeight.w800))]),
-              if (o.changeFrom != null) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [Expanded(child: Text(tr('change_give', {'sum': digits(o.changeFrom!)}), style: const TextStyle(color: Brand.maroon))), Text(sum((o.changeFrom! - o.foodTotal - m.fee).clamp(0, 1 << 31)), style: const TextStyle(color: Brand.maroon, fontWeight: FontWeight.w800, fontSize: 16))])),
+              if (o.byCard)
+                Row(children: [const SvgIcon('card', color: Brand.maroon), const SizedBox(width: 10), Expanded(child: Text(tr('card_no_cash'), style: const TextStyle(color: Brand.maroon, fontWeight: FontWeight.w700, height: 1.3)))])
+              else
+                Row(children: [Expanded(child: Text(tr('collect_from_customer'), style: const TextStyle(color: Brand.maroon, fontWeight: FontWeight.w600))), Text(sum(o.collect), style: const TextStyle(color: Brand.maroon, fontSize: 22, fontWeight: FontWeight.w800))]),
+              const SizedBox(height: 6),
+              Row(children: [Expanded(child: Text(tr('to_balance'), style: TextStyle(color: Brand.maroon.withValues(alpha: .75)))), Text(signed(m.fee - (o.byCard ? 0 : o.customerFee)), style: const TextStyle(color: Brand.maroon, fontWeight: FontWeight.w800, fontSize: 15.5))]),
+              if (o.changeFrom != null && !o.byCard) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [Expanded(child: Text(tr('change_give', {'sum': digits(o.changeFrom!)}), style: const TextStyle(color: Brand.maroon))), Text(sum((o.changeFrom! - o.collect).clamp(0, 1 << 31)), style: const TextStyle(color: Brand.maroon, fontWeight: FontWeight.w800, fontSize: 16))])),
             ]),
           ),
         ]),

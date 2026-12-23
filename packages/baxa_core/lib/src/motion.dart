@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'brand.dart';
+import 'svg.dart';
 import 'format.dart';
 
 /// Bosilganda yengil siqiladigan element.
@@ -128,11 +129,11 @@ class Stars extends StatelessWidget {
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
         for (var i = 1; i <= 5; i++)
           onChanged == null
-              ? Icon(i <= value.round() ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: Brand.gold)
+              ? SvgIcon('star', size: size, color: i <= value.round() ? Brand.gold : const Color(0xFFE5D9C0))
               : IconButton(
                   tooltip: '$i', padding: const EdgeInsets.all(4), constraints: const BoxConstraints(),
                   onPressed: () { unawaited(HapticFeedback.selectionClick()); onChanged!(i); },
-                  icon: AnimatedScale(scale: i <= value ? 1.08 : 1, duration: const Duration(milliseconds: 160), child: Icon(i <= value ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: Brand.gold)),
+                  icon: AnimatedScale(scale: i <= value ? 1.08 : 1, duration: const Duration(milliseconds: 160), child: SvgIcon('star', size: size, color: i <= value ? Brand.gold : const Color(0xFFE5D9C0))),
                 ),
       ]);
 }

@@ -17,6 +17,7 @@ class CourierStore extends ChangeNotifier {
   final alarm = Alarm();
   final tracker = Tracker();
   Order? active;
+  Tariff? tariff;
   List<Offer> offers = [];
   bool loaded = false;
   ApiException? error;
@@ -36,6 +37,7 @@ class CourierStore extends ChangeNotifier {
       final s = await api.get('/courier/state') as Json;
       active = s['active'] == null ? null : Order(s['active'] as Json);
       offers = (s['offers'] as List).cast<Json>().map(Offer.new).toList();
+      tariff = s['tariff'] == null ? null : Tariff(s['tariff'] as Json);
       loaded = true;
       error = null;
       await session.updateMe(s['me'] as Json);

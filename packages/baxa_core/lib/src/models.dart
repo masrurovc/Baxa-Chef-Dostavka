@@ -16,6 +16,7 @@ extension type Tariff(Json j) {
   int get waitFreeMin => j['wait_free_min'] as int;
   int get waitPerMin => j['wait_per_min'] as int;
   int get waitMaxMin => j['wait_max_min'] as int;
+  List<Json> get bonuses => _list(j['bonuses']);
 }
 
 /// Shu APK versiyasi. Server yangisini aytsa, ilovada yangilash taklifi chiqadi.
@@ -37,7 +38,10 @@ extension type RestaurantConfig(Json j) {
   double? get rating => _double((j['rating'] as Json?)?['value']);
   int get ratingCount => (j['rating'] as Json?)?['count'] as int? ?? 0;
   String get version => j['version'] as String? ?? appVersion;
+  /// Mijoz uchun yetkazish tarifi. Kuryer tarifi buyurtmaning o'zida keladi.
   Tariff get tariff => Tariff(j['tariff'] as Json);
+  bool get card => j['card'] as bool? ?? false;
+  bool get cardTest => j['card_test'] as bool? ?? false;
   String get bot => j['bot'] as String;
   Json get firebase => j['firebase'] as Json? ?? const {};
 }
@@ -91,6 +95,7 @@ extension type Meter(Json j) {
   int get distanceFare => j['distance_fare'] as int;
   int get waitingMin => j['waiting_min'] as int;
   int get waitingFare => j['waiting_fare'] as int;
+  int get bonus => j['bonus'] as int? ?? 0;
   int get fee => j['fee'] as int;
   int get maxFee => j['max_fee'] as int;
   bool get capped => j['capped'] as bool;
@@ -116,7 +121,7 @@ extension type Meter(Json j) {
     if (started == null) return this;
     final minutes = DateTime.now().difference(started).inMinutes - t.waitFreeMin;
     final paid = minutes.clamp(0, t.waitMaxMin);
-    return Meter({...j, 'waiting_min': paid, 'waiting_fare': paid * t.waitPerMin, 'fee': distanceFare + paid * t.waitPerMin});
+    return Meter({...j, 'waiting_min': paid, 'waiting_fare': paid * t.waitPerMin, 'fee': distanceFare + paid * t.waitPerMin + bonus});
   }
 }
 
@@ -139,7 +144,19 @@ extension type Order(Json j) {
   int get bonusEarned => j['bonus_earned'] as int? ?? 0;
   Json? get review => j['review'] as Json?;
   DateTime? get handoverAt => _date(j['handover_at']);
+  /// Mijoz ilovasida yetkazish narxi, qolgan ilovalarda kuryer haqi.
   int get fee => j['fee'] as int;
+  int get customerFee => j['customer_fee'] as int? ?? 0;
+  bool get byCard => j['payment_method'] == 'card';
+  Json? get payment => j['payment'] as Json?;
+  String? get payUrl => payment?['url'] as String?;
+  int get refunded => (payment?['refunded'] as num? ?? 0).toInt();
+  int get refunding => (payment?['refunding'] as num? ?? 0).toInt();
+
+  /// Kuryer qo'lidagi pul: restoranga beradi va mijozdan oladi. Karta bilan to'langan bo'lsa ikkalasi ham nol.
+  int get payRestaurant => byCard ? 0 : foodTotal;
+  int get collect => byCard ? 0 : total;
+  List<Json> get courierBonuses => _list(j['courier_bonuses']);
   int get total => j['total'] as int;
   int get estFee => j['est_fee'] as int;
   int get maxFee => j['max_fee'] as int;
@@ -164,7 +181,7 @@ extension type Order(Json j) {
   DateTime? get acceptedAt => _date(j['accepted_at']);
   DateTime? get readyAt => _date(j['ready_at']);
   DateTime? get finishedAt => _date(j['finished_at']);
-  bool get active => status == 'new' || activeStatuses.contains(status);
+  bool get active => status == 'new' || status == 'awaiting_payment' || activeStatuses.contains(status);
 
   /// Jonli taksometr xabarini buyurtmaga qo'shadi.
   Order withMeter(Json meter) => Order({...j, 'meter': meter, 'fee': meter['fee'], 'total': meter['total']});
@@ -173,7 +190,11 @@ extension type Order(Json j) {
 extension type Offer(Json j) {
   String get id => j['id'] as String;
   int get number => j['number'] as int;
-  int get itemsTotal => j['items_total'] as int;
+  bool get byCard => j['payment_method'] == 'card';
+  int get payRestaurant => j['pay_restaurant'] as int;
+  int get collect => j['collect'] as int;
+  int get balanceChange => j['balance_change'] as int;
+  List<Json> get courierBonuses => _list(j['courier_bonuses']);
   String get address => j['address'] as String;
   bool get far => j['far'] as bool;
   int get estDistanceM => j['est_distance_m'] as int;

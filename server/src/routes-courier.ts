@@ -44,7 +44,7 @@ export function courierRoutes(app: FastifyInstance): void {
   app.get("/courier/state", async (req) => {
     const a = await requireRole(req, "courier")
     const [active] = await orders.queryOrders("o.courier_id = $1 AND o.status = ANY($2)", [a.id, orders.ACTIVE])
-    return { me: staffView(a.row), balance: await balanceOf(a.id), active: active ? orders.courierView(active) : null, offers: active ? [] : await orders.listOffers(a) }
+    return { me: staffView(a.row), tariff: (await getSettings()).tariff, balance: await balanceOf(a.id), active: active ? orders.courierView(active) : null, offers: active ? [] : await orders.listOffers(a) }
   })
   app.get("/courier/history", async (req) => {
     const a = await requireRole(req, "courier")

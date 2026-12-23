@@ -244,8 +244,8 @@ class ReviewsPage extends StatelessWidget {
                       child: Panel(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Row(children: [Expanded(child: Text('${r['customer']} · №${r['number']}', style: const TextStyle(fontWeight: FontWeight.w800))), Stars(r['rating'] as int)]),
-                          Text([dateTimeText(DateTime.parse(r['created_at'] as String)), if (r['courier'] != null) '${r['courier']}${r['courier_rating'] == null ? '' : ' ★${r['courier_rating']}'}'].join(' · '), style: const TextStyle(color: Brand.muted, fontSize: 13)),
-                          if ((r['items'] as List).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text((r['items'] as List).map((i) => '${localized((i as Json)['name'])} ★${i['rating']}').join(', '))),
+                          Text([dateTimeText(DateTime.parse(r['created_at'] as String)), if (r['courier'] != null) '${tr('courier')}: ${r['courier']}${r['courier_rating'] == null ? '' : ', ${r['courier_rating']}/5'}'].join(' · '), style: const TextStyle(color: Brand.muted, fontSize: 13)),
+                          if ((r['items'] as List).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(spacing: 12, runSpacing: 4, children: [for (final i in (r['items'] as List).cast<Json>()) Row(mainAxisSize: MainAxisSize.min, children: [Text(localized(i['name'])), const SizedBox(width: 5), const SvgIcon('star', size: 14, color: Brand.gold), Text(' ${i['rating']}', style: const TextStyle(fontWeight: FontWeight.w700))])])),
                           if (r['comment'] != '') Padding(padding: const EdgeInsets.only(top: 8), child: Text('“${r['comment']}”', style: const TextStyle(fontSize: 15.5, height: 1.4))),
                           if (r['reply'] != '') Padding(padding: const EdgeInsets.only(top: 8), child: Text('Baxa Chef: ${r['reply']}', style: const TextStyle(color: Brand.red, fontWeight: FontWeight.w600))),
                           Align(

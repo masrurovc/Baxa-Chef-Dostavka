@@ -16,4 +16,5 @@ export 'src/ornament.dart';
 export 'src/realtime.dart';
 export 'src/session.dart';
 export 'src/speedometer.dart';
+export 'src/svg.dart';
 export 'src/widgets.dart';

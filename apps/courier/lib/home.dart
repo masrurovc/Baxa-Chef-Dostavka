@@ -124,7 +124,13 @@ class _OfferCard extends StatelessWidget {
             Expanded(child: _Big(tr('distance'), '${km(o.estDistanceM)} km', Brand.ink)),
           ]),
           const Divider(height: 26),
-          Pair(tr('pay_restaurant_cash'), sum(o.itemsTotal), bold: true),
+          for (final b in o.courierBonuses) Pair('${tr('bonus')}: ${b['name']}', '+${sum(b['amount'] as int)}', color: Brand.gold),
+          if (o.byCard)
+            Row(children: [const SvgIcon('card', color: Brand.blue), const SizedBox(width: 8), Expanded(child: Text(tr('card_no_cash'), style: const TextStyle(color: Brand.blue, fontWeight: FontWeight.w700, height: 1.3)))])
+          else ...[
+            Pair(tr('pay_restaurant_cash'), sum(o.payRestaurant), bold: true),
+            Pair(tr('collect_from_customer'), sum(o.collect)),
+          ],
           const SizedBox(height: 4),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.location_on_rounded, color: Brand.red, size: 20),
@@ -161,7 +167,7 @@ class _Profile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final me = session.me ?? const {};
-    final t = session.config?.tariff;
+    final t = store.tariff;
     return Scaffold(
       appBar: AppBar(title: Text(tr('nav_profile'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -181,6 +187,7 @@ class _Profile extends StatelessWidget {
               Pair(tr('tariff_km'), sum(t.perKm)),
               Pair(tr('tariff_wait', {'n': t.waitFreeMin}), sum(t.waitPerMin)),
               Pair(tr('tariff_cap'), '+${t.capPercent}%'),
+              for (final b in t.bonuses.where((b) => b['active'] == true)) Pair('${b['name']} · ${b['from'] == b['to'] ? tr('all_day') : '${b['from']}–${b['to']}'}', '+${sum(b['amount'] as int)}', color: Brand.gold),
               const SizedBox(height: 8),
               Text(tr('meter_rules_text'), style: const TextStyle(color: Brand.muted, fontSize: 13, height: 1.4)),
             ]),
